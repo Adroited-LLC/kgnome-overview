@@ -33,7 +33,7 @@ optdepends=(
 install="${pkgname}.install"
 # Update sha256sums with `updpkgsums` when tagging a release tarball.
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('27d6d10deb785bc7e4b76728ad8c23b38797398daf2dd4ec0be213930c9b6b40')
 
 build() {
     cmake -B build -S "${pkgname}-${pkgver}" \
