@@ -20,7 +20,7 @@ QString KGnomeLauncher::iconPath(const QString &iconName)
 
 QString KGnomeLauncher::moduleVersion()
 {
-    return QStringLiteral("0.1.0");
+    return QStringLiteral(KGO_VERSION);
 }
 
 bool KGnomeLauncher::launch(const QString &storageIdIn)

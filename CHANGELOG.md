@@ -7,6 +7,29 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `FullscreenToNewDesktop` setting (default `false`): macOS-style fullscreen
+  spaces. Entering fullscreen or maximizing a window moves it to a new virtual
+  desktop right after the current one; maximized windows are promoted to true
+  fullscreen (exit with `F11`, `Meta+Backspace`, or `Alt+F3`). Leaving
+  fullscreen (or tiling/resizing out of it) returns the window to its original
+  desktop and removes the temporary desktop; closing it switches back and
+  removes the empty desktop.
+- Uninstall apps from the app grid, iOS-style: press and hold an icon (or
+  empty space) in the grid or a folder and the icons jiggle; removable apps
+  get a red ×. Click it, confirm, and the app is removed: Flatpak and Snap
+  through their CLIs, distribution packages through PackageKit (password
+  prompt; refused if other software depends on it), launchers in
+  `~/.local/share/applications` go to the Trash, anything else opens in
+  Discover. "Uninstall…" in the app menu does the same. Done, `Esc` or a
+  click on empty space ends edit mode; `Delete` removes the focused app.
+  The removal runs in a new helper, `kgnome-overview-uninstall` (installed to
+  the prefix's libexec dir), outside KWin; a notification reports the result.
+  Parts of the desktop are protected. Needs a re-login after updating.
+- Keyboard navigation in the app grid and folders: the arrow keys move a
+  focus ring between icons (the pages follow), `Enter` opens, the `Menu` key
+  or `Shift+F10` opens the app menu, which `↑`/`↓`/`Enter` now drive.
+  Accessible roles and names on app icons, folders, menu items, Show Apps,
+  the workspace close button and the new dialog.
 - `BackgroundTint` setting ("Background tint" in the settings dialog,
   0-100 %, default 30): strength of the dark overlay over the blurred
   wallpaper; only used with `BlurBackground`.
@@ -19,6 +42,22 @@ All notable changes to this project are documented here. The format follows
 - `dev/sheet-anim.sh`: frame-by-frame check of the System Menu animations.
 
 ### Changed
+- The app models share one application list: one query and one round of icon
+  lookups per KSycoca change (debounced) instead of three, on KWin's main
+  thread. An icon theme switch is picked up without a re-login.
+- Typing in the search no longer re-evaluates the app grid, folders and dash
+  (separate change counters per model). Window activations no longer rebuild
+  the running-apps map while the overview is hidden, and an unchanged map no
+  longer re-runs every icon's bindings. The workspace close buttons read the
+  empty-desktop state that the dynamic workspace check already has instead of
+  scanning every window per button.
+- `make-default.sh` backups go to `~/.local/state/kgnome-overview/backup/`
+  (the old `backup/` in the checkout is still read). `restore-defaults.sh`
+  lists what it will overwrite, asks first (`--yes` skips the question) and
+  saves the current files as `pre-restore-<timestamp>`.
+- `uninstall.sh` puts Kickoff back before removing the Show Apps plasmoid
+  still on a panel (it keeps the plasmoid and warns if it can't).
+- `Launcher.moduleVersion()` reports the CMake project version.
 - The trailing empty desktop thumbnail no longer shows a "+" badge (like
   GNOME); dropping on it still puts the window/app on a new desktop.
 - The dash keeps using KDE's Favorites, shared with Kickoff/Kicker (pin,
@@ -30,6 +69,17 @@ All notable changes to this project are documented here. The format follows
   back to the window picker (differs from GNOME). PR #1 by @HUSTLRX.
 
 ### Fixed
+- `make-default.sh` silently stopped right after the backup when
+  `kactivitymanagerd-statsrc` didn't exist (`set -e`).
+- In non-English locales app search results listed apps twice (app row and
+  KRunner's "Applications"): the filter compared a translated category name.
+- Unpin did nothing for favourites stored as e.g. `preferred://browser`.
+- A folder renamed to something containing `=` corrupted the saved folders.
+- `install.sh --no-load` deleted the implementation dir the running effect
+  still used, so some components failed to load until the next reload; it
+  also no longer `rm -rf`s outside a real build dir, and the CMake log moved
+  into the build dir.
+- Task manager D-Bus calls that never answered were never freed.
 - System Menu: expanding and collapsing an inline menu (Wi-Fi, Bluetooth,
   Power Mode, Wired, VPN, Power Off, Sound Output) glitched the area below
   the sliders: while a toggle menu closed, its card jumped to the first

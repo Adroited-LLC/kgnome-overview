@@ -48,11 +48,17 @@ QtObject {
         filterCaseSensitivity: Qt.CaseInsensitive
     }
 
-    property int revision: 0
+    // no uninstall support without the C++ module
+    readonly property QtObject uninstaller: null
+
+    // one counter per model, see BackendBase.qml
+    property int appsRevision: 0
+    property int favoritesRevision: 0
+    property int searchRevision: 0
     readonly property list<Connections> _watchers: [
-        Connections { target: backend.apps; function onModelReset() { backend.revision++ } function onCountChanged() { backend.revision++ } },
-        Connections { target: backend.favorites; function onModelReset() { backend.revision++ } function onCountChanged() { backend.revision++ } },
-        Connections { target: backend.searchApps; function onModelReset() { backend.revision++ } function onCountChanged() { backend.revision++ } function onRowsInserted() { backend.revision++ } function onRowsRemoved() { backend.revision++ } }
+        Connections { target: backend.apps; function onModelReset() { backend.appsRevision++ } function onCountChanged() { backend.appsRevision++ } },
+        Connections { target: backend.favorites; function onModelReset() { backend.favoritesRevision++ } function onCountChanged() { backend.favoritesRevision++ } },
+        Connections { target: backend.searchApps; function onModelReset() { backend.searchRevision++ } function onCountChanged() { backend.searchRevision++ } function onRowsInserted() { backend.searchRevision++ } function onRowsRemoved() { backend.searchRevision++ } }
     ]
 
     function modelFor(which) {

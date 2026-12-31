@@ -78,4 +78,36 @@ Item {
         }
         onEmptyClicked: appGrid.effect.setState(appGrid.effect.stateWindowPicker)
     }
+
+    // edit mode: "Done" pill at the top right (iOS); Esc and a tap on empty
+    // space do the same
+    Rectangle {
+        z: 10
+        anchors.right: parent.right
+        anchors.rightMargin: Math.round(18 * appGrid.s)
+        y: 0
+        height: doneLabel.implicitHeight + Math.round(16 * appGrid.s)
+        width: doneLabel.implicitWidth + Math.round(36 * appGrid.s)
+        radius: height / 2
+        color: doneArea.pressed ? Qt.rgba(1, 1, 1, 0.3) : doneArea.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.16)
+        opacity: appGrid.effect.editMode ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Accessible.role: Accessible.Button
+        Accessible.name: doneLabel.text
+        Text {
+            id: doneLabel
+            anchors.centerIn: parent
+            color: L.SYSTEM_FG_COLOR
+            font.pixelSize: appGrid.screenView.fontPx
+            font.weight: Font.Bold
+            text: "Done"
+        }
+        MouseArea {
+            id: doneArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: appGrid.effect.editMode = false
+        }
+    }
 }

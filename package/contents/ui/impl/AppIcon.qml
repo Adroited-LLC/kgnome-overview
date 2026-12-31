@@ -41,6 +41,10 @@ Item {
     implicitWidth: iconSize + 2 * padding
     implicitHeight: iconSize + 2 * padding + (showLabel ? Math.round(6 * s) + labelHeight : 0)
 
+    Accessible.role: Accessible.Button
+    Accessible.name: tooltip.length > 0 ? tooltip : (app ? app.name : "")
+    Accessible.focused: focusRing
+
     Rectangle {
         anchors.fill: parent
         radius: tile.radius

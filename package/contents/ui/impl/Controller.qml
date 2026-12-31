@@ -4,6 +4,7 @@
 import QtQuick
 import org.kde.kwin as KWinComponents
 import "Layout.js" as L
+import "Ids.js" as Ids
 
 // State machine, shortcuts and app backend. Views reach it as
 // SceneView.effect.controller and call it "effect".
@@ -84,6 +85,9 @@ QtObject {
     // GNOME dynamic workspaces (DynamicWorkspaces.qml)
     readonly property bool dynamicWorkspaces: cfg ? cfg.DynamicWorkspaces !== false : true
     property QtObject dyn: null
+    // macOS-style fullscreen/maximized spaces (FullscreenSpaces.qml)
+    readonly property bool fullscreenToNewDesktop: cfg ? cfg.FullscreenToNewDesktop === true : false
+    property QtObject fullscreenSpaces: null
     readonly property int gestureFingers: (cfg && cfg.GestureFingers !== undefined) ? cfg.GestureFingers : 4
     // App grid size: IconSize px (0 = GNOME's automatic 96..16), Columns
     // (0 = GNOME's 8x3/6x4/4x6/3x8 modes), Rows (0 = automatic)
@@ -125,11 +129,7 @@ QtObject {
     // unpin and reorder show there live). Without a shared launcher list the
     // current dash is copied into FavoriteApps on the first change.
     function normalizedFavorite(storageId) {
-        let id = String(storageId || "");
-        if (id.startsWith("applications:")) {
-            id = id.substring(13);
-        }
-        return id.endsWith(".desktop") ? id : id + ".desktop";
+        return Ids.withDesktop(storageId) || ".desktop";
     }
     // false (and a journal warning) for an empty id, which would otherwise
     // become "applications:.desktop" in KDE's favourites
@@ -204,10 +204,64 @@ QtObject {
         if (desktop && KWinComponents.Workspace.currentDesktop !== desktop) {
             KWinComponents.Workspace.currentDesktop = desktop;
         }
-        if (backend && backend.launchId(storageId.endsWith(".desktop") ? storageId : storageId + ".desktop")) {
+        if (backend && backend.launchId(Ids.withDesktop(storageId))) {
             hide();
         }
     }
+
+    // --- Uninstall: the app grid's edit mode (iOS-style jiggling icons with
+    // a red x, entered by pressing and holding) and the app menu's
+    // "Uninstall…". Both ask first (ConfirmDialog.qml); the backend's
+    // Uninstaller (C++, src/uninstaller.cpp) does the removal out of process.
+    property bool editMode: false
+    readonly property QtObject uninstaller: backend ? backend.uninstaller : null
+    // re-evaluate canUninstall() bindings when installs change
+    readonly property int uninstallRevision: uninstaller ? uninstaller.revision : 0
+    // ids (without .desktop) being removed: dimmed, no x
+    readonly property var uninstallBusy: uninstaller ? uninstaller.busyIds : []
+    // app id (without .desktop) waiting for confirmation, or ""
+    property string uninstallConfirm: ""
+    // DevHooks: a mock Uninstaller for dev/drive.sh, without a relogin
+    property QtObject uninstallerOverride: null
+    readonly property QtObject activeUninstaller: uninstallerOverride || uninstaller
+
+    function canUninstall(id) {
+        uninstallRevision;
+        const u = activeUninstaller;
+        return u !== null && id && u.canUninstall(Ids.withDesktop(id));
+    }
+    function uninstallInfo(id) {
+        const u = activeUninstaller;
+        return u && id ? u.info(Ids.withDesktop(id)) : null;
+    }
+    function isUninstalling(id) {
+        return (uninstallerOverride ? uninstallerOverride.busyIds : uninstallBusy).indexOf(Ids.bare(id)) >= 0;
+    }
+    function requestUninstall(id) {
+        if (canUninstall(id) && !isUninstalling(id)) {
+            uninstallConfirm = Ids.bare(id);
+        }
+    }
+    function cancelUninstall() {
+        uninstallConfirm = "";
+    }
+    function confirmUninstall() {
+        const id = uninstallConfirm;
+        uninstallConfirm = "";
+        const u = activeUninstaller;
+        if (!id || !u) {
+            return;
+        }
+        const info = u.info(Ids.withDesktop(id)) || {};
+        if (u.uninstall(Ids.withDesktop(id))) {
+            // the password prompt (or Discover) needs the screen and the keyboard
+            if (info.needsAuth || !info.removable) {
+                hide();
+            }
+        }
+    }
+    onTargetStateChanged: if (targetState !== stateAppGrid) editMode = false
+    onSearchTextChanged: if (searchText.length > 0) editMode = false
 
     // GNOME ThumbnailsBox.acceptDrop (placeholder) for an app: a new
     // workspace at index, kept alive while the app starts, launch there.
@@ -393,14 +447,20 @@ QtObject {
 
     // GNOME AppIcon activation: a running app is focused (most recent window),
     // middle- or Ctrl-click opens a new window.
-    function launchApp(which, row, button, modifiers) {
-        const app = backend ? backend.appAt(which, row) : null;
-        const wins = app ? windowsFor(app.storageId) : [];
+    function focusOrLaunch(storageId, button, modifiers, launchFn) {
+        const wins = windowsFor(storageId);
         if (wins.length > 0 && button === Qt.LeftButton && !(modifiers & Qt.ControlModifier)) {
             activateWindow(wins[wins.length - 1]);
         } else {
-            launch(which, row);
+            launchFn();
         }
+    }
+    function launchApp(which, row, button, modifiers) {
+        const app = backend ? backend.appAt(which, row) : null;
+        focusOrLaunch(app ? app.storageId : "", button, modifiers, () => launch(which, row));
+    }
+    function launchAppId(storageId, button, modifiers) {
+        focusOrLaunch(storageId, button, modifiers, () => newWindow(storageId));
     }
 
     function createBackend() {
@@ -428,7 +488,7 @@ QtObject {
 
     // the trailing empty desktop must be there whenever the overview shows
     // and after a settings change (DynamicWorkspaces.qml)
-    readonly property string cfgStamp: cfg ? [cfg.DynamicWorkspaces, cfg.Columns, cfg.Rows, cfg.IconSize, cfg.IconScale,
+    readonly property string cfgStamp: cfg ? [cfg.DynamicWorkspaces, cfg.FullscreenToNewDesktop, cfg.Columns, cfg.Rows, cfg.IconSize, cfg.IconScale,
                                              cfg.HotCorner, cfg.GestureFingers, cfg.DashIconSize, cfg.BlurBackground].join(",") : ""
     onCfgStampChanged: if (dyn) dyn.queue()
 
@@ -446,6 +506,11 @@ QtObject {
             wsAnim.stop();
             workspacePos = currentIndex;
             folderOpen = "";
+            editMode = false;
+            uninstallConfirm = "";
+        } else {
+            // running windows aren't tracked while hidden (rebuildRunning)
+            rebuildRunning();
         }
     }
 
@@ -455,8 +520,18 @@ QtObject {
     // running apps in the order they started (GNOME's dash keeps running
     // non-favourites after the separator)
     property var runningIds: []
+    property string runningKey: ""
+    // Only while the overview is shown: every window activation would
+    // otherwise re-run the dash/grid running bindings in the background.
+    // onVisibleChanged catches up.
+    function rebuildRunningIfShown() {
+        if (visible) {
+            rebuildRunning();
+        }
+    }
     function rebuildRunning() {
         const map = {};
+        const keyParts = [];
         const order = KWinComponents.Workspace.stackingOrder;
         for (let i = 0; i < order.length; ++i) {
             const w = order[i];
@@ -464,8 +539,14 @@ QtObject {
                 continue;
             }
             (map[w.desktopFileName] = map[w.desktopFileName] || []).push(w);
+            keyParts.push(w.desktopFileName + "=" + w.internalId);
         }
-        runningWindows = map;
+        // a new map only when something changed (bindings compare by identity)
+        const key = keyParts.join(",");
+        if (key !== runningKey) {
+            runningKey = key;
+            runningWindows = map;
+        }
         const ids = runningIds.filter(id => map[id] !== undefined);
         for (const id in map) {
             if (ids.indexOf(id) < 0) {
@@ -480,8 +561,7 @@ QtObject {
         if (!storageId) {
             return [];
         }
-        const id = storageId.endsWith(".desktop") ? storageId.slice(0, -8) : storageId;
-        return runningWindows[id] || [];
+        return runningWindows[Ids.bare(storageId)] || [];
     }
 
     // Horizontal touchpad swipes in the app grid page the grid (AppGrid listens).
@@ -536,7 +616,7 @@ QtObject {
             target: KWinComponents.Workspace
             function onWindowAdded() { Qt.callLater(effect.rebuildRunning) }
             function onWindowRemoved() { Qt.callLater(effect.rebuildRunning) }
-            function onWindowActivated() { Qt.callLater(effect.rebuildRunning) }
+            function onWindowActivated() { Qt.callLater(effect.rebuildRunningIfShown) }
         },
         NumberAnimation {
             id: wsAnim
@@ -641,6 +721,13 @@ QtObject {
         dyn = dc.status === Component.Ready ? dc.createObject(effect, {enabled: Qt.binding(() => effect.dynamicWorkspaces)}) : null;
         if (!dyn) {
             console.warn("kgnome-overview: DynamicWorkspaces:", dc.errorString());
+        }
+        const fsc = Qt.createComponent(Qt.resolvedUrl("FullscreenSpaces.qml"));
+        fullscreenSpaces = fsc.status === Component.Ready
+            ? fsc.createObject(effect, {enabled: Qt.binding(() => effect.fullscreenToNewDesktop), dyn: dyn})
+            : null;
+        if (!fullscreenSpaces) {
+            console.warn("kgnome-overview: FullscreenSpaces:", fsc.errorString());
         }
         const lc = Qt.createComponent(Qt.resolvedUrl("AppLayoutModel.qml"));
         appLayout = lc.createObject(effect, {effect: effect});

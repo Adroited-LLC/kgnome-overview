@@ -42,7 +42,9 @@ function parse(specs) {
     var list = (specs && specs.length > 0) ? specs : DEFAULT_FOLDERS;
     var out = [];
     for (var i = 0; i < list.length; ++i) {
-        var eq = list[i].indexOf("=");
+        // names may contain "=" in configs written before cleanName(); ids
+        // never do, so the last "=" is the separator
+        var eq = list[i].lastIndexOf("=");
         if (eq <= 0) {
             continue;
         }
@@ -67,7 +69,13 @@ function serialize(folders) {
     return out.length > 0 ? out : ["none"];
 }
 
+// "=" separates name and ids in an AppFolders entry: keep it out of names
+function cleanName(name) {
+    return String(name || "").replace(/=/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function uniqueName(folders, name, ignore) {
+    name = cleanName(name);
     var taken = function (n) {
         for (var i = 0; i < folders.length; ++i) {
             if (folders[i].name === n && folders[i].name !== ignore) {

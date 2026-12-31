@@ -12,9 +12,14 @@
 // While an icon is dragged over the grid, the other icons make room for it
 // after 200 ms, hovering an icon's centre targets it (folder), and resting at
 // a page edge for 1 s flips the page.
+// Press and hold (without moving) enters edit mode like iOS: the icons
+// jiggle and removable apps get a red x (effect.requestUninstall); dragging
+// still works, a tap on empty space leaves it. Keyboard focus (focusIndex)
+// is driven by ScreenView.handleKey.
 import QtQuick
 import org.kde.kirigami as Kirigami
 import "Layout.js" as L
+import "Ids.js" as Ids
 
 Item {
     id: grid
@@ -22,6 +27,7 @@ Item {
     property var entries: []           // [{kind: "app"|"folder", id, index, name, apps, appIds}]
     property QtObject backend: null
     property Item screenView: null     // owner of the icon drag manager
+    readonly property QtObject effect: screenView ? screenView.effect : null
     property real s: 1
     property int fontPx: 15
     property real iconScale: 1
@@ -39,11 +45,73 @@ Item {
     property bool folderDropEnabled: true
     property var runningWindows: ({})   // desktop file name -> [windows]
     function isRunning(storageId) {
-        if (!storageId) {
+        return storageId ? (runningWindows[Ids.bare(storageId)] || []).length > 0 : false;
+    }
+
+    // --- edit mode (iOS-style) and keyboard focus ---------------------------------
+    readonly property bool editMode: effect !== null && effect.editMode
+    property int focusIndex: -1        // entry with the keyboard focus ring, -1: none
+    readonly property int tilePadding: Math.round(12 * s)   // AppIcon's default
+    readonly property int badgeSize: Math.max(Math.round(24 * s), Math.round(geom.iconSize * 0.24))
+    // jiggling needs animations; Plasma's "animation speed: instant" turns them off
+    readonly property bool jiggle: editMode && Kirigami.Units.longDuration > 0
+    function canRemove(i) {
+        const e = entries[i];
+        return editMode && e !== undefined && e.kind === "app" && effect.canUninstall(e.id) && !effect.isUninstalling(e.id);
+    }
+    // centre of entry i's red x in strip coordinates (top-left corner of the icon)
+    function badgeCenter(i) {
+        const r = slotRect(slotOf(i));
+        return Qt.point(r.x + (r.width - geom.iconSize) / 2 + badgeSize * 0.25, r.y + tilePadding + badgeSize * 0.25);
+    }
+    // entry whose red x is under a point in grid coordinates, or -1
+    function badgeHitTest(x, y) {
+        const i = hitTest(x, y);
+        if (i < 0 || !canRemove(i)) {
+            return -1;
+        }
+        const c = badgeCenter(i);
+        return Math.hypot(x + pagePos * pageWidth - c.x, y - c.y) <= badgeSize * 0.8 ? i : -1;
+    }
+    onEntriesChanged: if (focusIndex >= entries.length) focusIndex = entries.length - 1
+
+    // GNOME's arrow key navigation: left/right walk the whole grid (pages
+    // follow), up/down stay on the page. Returns whether the key was used.
+    function moveFocus(key) {
+        const n = entries.length;
+        if (n === 0) {
             return false;
         }
-        const id = storageId.endsWith(".desktop") ? storageId.slice(0, -8) : storageId;
-        return (runningWindows[id] || []).length > 0;
+        const g = geom;
+        if (focusIndex < 0 || focusIndex >= n) {
+            focusIndex = Math.min(n - 1, currentPage * g.perPage);
+            return true;
+        }
+        let i = focusIndex;
+        if (key === Qt.Key_Left) {
+            i -= 1;
+        } else if (key === Qt.Key_Right) {
+            i += 1;
+        } else if (key === Qt.Key_Up || key === Qt.Key_Down) {
+            const j = i + (key === Qt.Key_Up ? -g.columns : g.columns);
+            if (j >= 0 && j < n && Math.floor(j / g.perPage) === Math.floor(i / g.perPage)) {
+                i = j;
+            }
+        } else {
+            return false;
+        }
+        focusIndex = L.clamp(i, 0, n - 1);
+        const page = Math.floor(focusIndex / g.perPage);
+        if (page !== currentPage) {
+            goToPage(page);
+        }
+        return true;
+    }
+    readonly property var focusedEntry: focusIndex >= 0 && focusIndex < entries.length ? entries[focusIndex] : null
+    // screen point above the focused tile, for the app menu
+    function focusedMenuPoint() {
+        const r = slotRect(slotOf(focusIndex));
+        return mapToItem(screenView, r.x - pagePos * pageWidth + r.width / 2, r.y + tilePadding);
     }
 
     signal entryActivated(var entry, int button, int modifiers)
@@ -110,6 +178,7 @@ Item {
         goToPage(0, false);
         hoverIndex = -1;
         pressIndex = -1;
+        focusIndex = -1;
         dragEnd();
     }
 
@@ -374,9 +443,25 @@ Item {
                     scale: grid.folderTargetIndex === index ? 1.1 : 1
                     Behavior on scale { NumberAnimation { duration: 150 } }
 
+                    // edit mode: a small rocking motion, alternating
+                    // direction and phase so the icons don't move in step
+                    readonly property real jiggleAngle: index % 2 ? 1.6 : -1.6
+                    SequentialAnimation {
+                        running: grid.jiggle && cellLoader.visible && cellLoader.index !== grid.dragEntryIndex
+                        onRunningChanged: if (!running) cellLoader.rotation = 0
+                        PauseAnimation { duration: (cellLoader.index * 53) % 120 }
+                        SequentialAnimation {
+                            loops: Animation.Infinite
+                            NumberAnimation { target: cellLoader; property: "rotation"; to: cellLoader.jiggleAngle; duration: 120; easing.type: Easing.InOutSine }
+                            NumberAnimation { target: cellLoader; property: "rotation"; to: -cellLoader.jiggleAngle; duration: 240; easing.type: Easing.InOutSine }
+                            NumberAnimation { target: cellLoader; property: "rotation"; to: 0; duration: 120; easing.type: Easing.InOutSine }
+                        }
+                    }
+
                     Component {
                         id: appTile
                         AppIcon {
+                            id: tileIcon
                             s: grid.s
                             fontPx: grid.fontPx
                             radius: grid.tileRadius
@@ -384,8 +469,44 @@ Item {
                             interactive: false
                             hoveredExternal: grid.hoverIndex === cellLoader.index || grid.folderTargetIndex === cellLoader.index
                             pressedExternal: grid.pressIndex === cellLoader.index
-                            app: grid.backend && cellLoader.entry ? (grid.backend.revision, grid.backend.appAt("apps", cellLoader.entry.index)) : null
+                            focusRing: grid.focusIndex === cellLoader.index
+                            app: grid.backend && cellLoader.entry ? (grid.backend.appsRevision, grid.backend.appAt("apps", cellLoader.entry.index)) : null
                             running: app !== null && grid.isRunning(app.storageId)
+                            readonly property bool busy: cellLoader.entry !== null && grid.effect !== null
+                                                         && (grid.effect.uninstallBusy, grid.effect.isUninstalling(cellLoader.entry.id))
+                            opacity: busy ? 0.35 : 1
+                            Behavior on opacity { NumberAnimation { duration: 200 } }
+
+                            // iOS-style red x on the icon's top-left corner
+                            Rectangle {
+                                id: badge
+                                readonly property bool shown: grid.editMode && (grid.effect.uninstallRevision, grid.canRemove(cellLoader.index))
+                                width: grid.badgeSize
+                                height: width
+                                radius: width / 2
+                                x: (tileIcon.width - grid.geom.iconSize) / 2 + grid.badgeSize * 0.25 - width / 2
+                                y: grid.tilePadding + grid.badgeSize * 0.25 - height / 2
+                                color: pointer.pressBadge === cellLoader.index ? "#a51d2d" : "#e01b24"   // GNOME red_4 / red_3
+                                border.width: Math.max(1, Math.round(1.5 * grid.s))
+                                border.color: Qt.rgba(1, 1, 1, 0.9)
+                                scale: shown ? 1 : 0
+                                visible: scale > 0
+                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
+                                // clicks go through the grid's pointer MouseArea (badgeHitTest)
+                                Repeater {
+                                    model: 2
+                                    Rectangle {
+                                        required property int index
+                                        anchors.centerIn: parent
+                                        width: parent.width * 0.5
+                                        height: Math.max(2, Math.round(parent.width * 0.11))
+                                        radius: height / 2
+                                        rotation: index === 0 ? 45 : -45
+                                        color: "white"
+                                        antialiasing: true
+                                    }
+                                }
+                            }
                         }
                     }
                     Component {
@@ -399,6 +520,7 @@ Item {
                             folder: cellLoader.entry
                             hovered: grid.hoverIndex === cellLoader.index || grid.folderTargetIndex === cellLoader.index
                             pressed: grid.pressIndex === cellLoader.index
+                            focusRing: grid.focusIndex === cellLoader.index
                         }
                     }
                 }
@@ -424,9 +546,24 @@ Item {
         property real lastX: 0
         property real lastT: 0
         property real velocity: 0     // px per ms
+        property int pressBadge: -1   // entry whose red x was pressed (edit mode)
+        property bool held: false     // this press entered edit mode; release does nothing
 
         function toScreen(mouse) {
             return mapToItem(grid.screenView, mouse.x, mouse.y);
+        }
+
+        // press and hold without moving: edit mode
+        Timer {
+            id: holdTimer
+            interval: 600
+            onTriggered: {
+                if (pointer.pressed && !pointer.iconDragging && !pointer.swiping && grid.effect) {
+                    pointer.held = true;
+                    grid.pressIndex = -1;
+                    grid.effect.editMode = true;
+                }
+            }
         }
 
         onPressed: mouse => {
@@ -437,8 +574,13 @@ Item {
             velocity = 0;
             swiping = false;
             iconDragging = false;
-            pressEntry = grid.hitTest(mouse.x, mouse.y);
+            held = false;
+            pressBadge = mouse.button === Qt.LeftButton && grid.editMode ? grid.badgeHitTest(mouse.x, mouse.y) : -1;
+            pressEntry = pressBadge >= 0 ? -1 : grid.hitTest(mouse.x, mouse.y);
             grid.pressIndex = pressEntry;
+            if (mouse.button === Qt.LeftButton && !grid.editMode && pressBadge < 0) {
+                holdTimer.restart();
+            }
         }
         onPositionChanged: mouse => {
             if (!pressed) {
@@ -451,6 +593,11 @@ Item {
             }
             const dx = mouse.x - pressX, dy = mouse.y - pressY;
             if (!swiping && Math.hypot(dx, dy) > Qt.styleHints.startDragDistance) {
+                holdTimer.stop();
+                if (pressBadge >= 0) {
+                    // moved off the x: neither remove nor drag
+                    return;
+                }
                 grid.pressIndex = -1;
                 grid.hoverIndex = -1;
                 if (pressEntry >= 0 && grid.screenView && (pressedButtons & Qt.LeftButton)) {
@@ -473,8 +620,10 @@ Item {
             }
         }
         onReleased: mouse => {
+            holdTimer.stop();
             if (iconDragging) {
                 iconDragging = false;
+                held = false;
                 grid.screenView.iconDragEnd(toScreen(mouse));
                 return;
             }
@@ -487,11 +636,33 @@ Item {
                 grid.hoverIndex = grid.hitTest(mouse.x, mouse.y);
                 return;
             }
-            const index = grid.hitTest(mouse.x, mouse.y);
             grid.pressIndex = -1;
+            if (held) {
+                held = false;
+                return;
+            }
+            if (pressBadge >= 0) {
+                const b = pressBadge;
+                pressBadge = -1;
+                if (grid.badgeHitTest(mouse.x, mouse.y) === b) {
+                    grid.effect.requestUninstall(grid.entries[b].id);
+                }
+                return;
+            }
+            const index = grid.hitTest(mouse.x, mouse.y);
             if (mouse.button === Qt.RightButton) {
                 if (index >= 0) {
                     grid.entryMenu(grid.entries[index], toScreen(mouse));
+                }
+                return;
+            }
+            if (grid.editMode) {
+                // like iOS: apps don't launch while editing, folders still open;
+                // a tap on empty space is "Done"
+                if (index >= 0 && grid.entries[index].kind === "folder") {
+                    grid.entryActivated(grid.entries[index], mouse.button, mouse.modifiers);
+                } else if (index < 0 && mouse.button === Qt.LeftButton) {
+                    grid.effect.editMode = false;
                 }
                 return;
             }
@@ -502,6 +673,9 @@ Item {
             }
         }
         onCanceled: {
+            holdTimer.stop();
+            held = false;
+            pressBadge = -1;
             if (iconDragging) {
                 iconDragging = false;
                 grid.screenView.iconDragEnd(null);

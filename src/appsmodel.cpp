@@ -4,17 +4,12 @@
 #include "iconresolver.h"
 #include "launcher.h"
 
-#include <KApplicationTrader>
 #include <KConfig>
 #include <KConfigGroup>
 #include <KDirWatch>
-#include <KService>
-#include <KSycoca>
 
-#include <QCollator>
 #include <QSet>
 #include <QStandardPaths>
-#include <QTimer>
 
 #include <algorithm>
 
@@ -39,7 +34,11 @@ QString statsrcPath()
 KGnomeAppsModel::KGnomeAppsModel(QObject *parent)
     : QAbstractListModel(parent)
 {
-    connect(KSycoca::self(), &KSycoca::databaseChanged, this, &KGnomeAppsModel::refresh);
+    connect(AppCatalog::self(), &AppCatalog::changed, this, &KGnomeAppsModel::reload);
+    // kactivitymanagerd rewrites its statsrc in several steps
+    m_favoritesDebounce.setSingleShot(true);
+    m_favoritesDebounce.setInterval(200);
+    connect(&m_favoritesDebounce, &QTimer::timeout, this, &KGnomeAppsModel::reload);
     reload();
 }
 
@@ -103,7 +102,7 @@ void KGnomeAppsModel::setFavoritesOnly(bool on)
         m_watch = new KDirWatch(this);
         m_watch->addFile(statsrcPath());
         auto onChange = [this] {
-            QTimer::singleShot(200, this, &KGnomeAppsModel::refresh);
+            m_favoritesDebounce.start();
         };
         connect(m_watch, &KDirWatch::dirty, this, onChange);
         connect(m_watch, &KDirWatch::created, this, onChange);
@@ -181,29 +180,7 @@ QVariantMap KGnomeAppsModel::get(int row) const
 
 void KGnomeAppsModel::refresh()
 {
-    IconResolver::clearCache();
     reload();
-}
-
-bool KGnomeAppsModel::entryFromId(const QString &idIn, Entry &out)
-{
-    QString id = idIn;
-    if (id.startsWith(QLatin1String("applications:"))) {
-        id = id.mid(13);
-    }
-    KService::Ptr s = KService::serviceByStorageId(id);
-    if (!s || !s->isApplication()) {
-        return false;
-    }
-    out.name = s->name();
-    out.iconName = s->icon();
-    out.storageId = s->storageId();
-    out.genericName = s->genericName();
-    out.comment = s->comment();
-    out.keywords = s->keywords().join(QLatin1Char(' '));
-    out.entryPath = s->entryPath();
-    out.iconPath = IconResolver::resolve(out.iconName);
-    return true;
 }
 
 QStringList KGnomeAppsModel::plasmaFavorites() const
@@ -257,39 +234,13 @@ void KGnomeAppsModel::reload()
         QSet<QString> seen;
         for (const QString &id : std::as_const(ids)) {
             Entry e;
-            if (entryFromId(id, e) && !seen.contains(e.storageId)) {
+            if (AppCatalog::self()->entryFor(id, e) && !seen.contains(e.storageId)) {
                 seen.insert(e.storageId);
                 entries << e;
             }
         }
     } else {
-        const KService::List services = KApplicationTrader::query([](const KService::Ptr &s) {
-            return s->isApplication() && !s->noDisplay() && s->showInCurrentDesktop() && s->showOnCurrentPlatform();
-        });
-        QSet<QString> seen;
-        entries.reserve(services.size());
-        for (const KService::Ptr &s : services) {
-            if (seen.contains(s->storageId())) {
-                continue;
-            }
-            seen.insert(s->storageId());
-            Entry e;
-            e.name = s->name();
-            e.iconName = s->icon();
-            e.storageId = s->storageId();
-            e.genericName = s->genericName();
-            e.comment = s->comment();
-            e.keywords = s->keywords().join(QLatin1Char(' '));
-            e.entryPath = s->entryPath();
-            e.iconPath = IconResolver::resolve(e.iconName);
-            entries << e;
-        }
-        QCollator collator;
-        collator.setCaseSensitivity(Qt::CaseInsensitive);
-        collator.setNumericMode(true);
-        std::sort(entries.begin(), entries.end(), [&collator](const Entry &a, const Entry &b) {
-            return collator.compare(a.name, b.name) < 0;
-        });
+        entries = AppCatalog::self()->entries(); // implicitly shared, no copy
     }
 
     beginResetModel();

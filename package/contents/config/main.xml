@@ -75,6 +75,10 @@
             <label>GNOME dynamic workspaces: always one empty desktop at the end, empty desktops are removed, dropping a window or app between workspace thumbnails creates one.</label>
             <default>true</default>
         </entry>
+        <entry name="FullscreenToNewDesktop" type="Bool">
+            <label>Move fullscreen and maximized windows to a new virtual desktop (macOS-style). Maximized windows become fullscreen; closing or leaving fullscreen returns and removes the desktop.</label>
+            <default>false</default>
+        </entry>
         <entry name="GestureFingers" type="Int">
             <label>Fingers for the up/down touchpad swipes (0 = off): up = window picker, again = app grid; down goes back. Needs the built-in Overview off when 4.</label>
             <default>4</default>

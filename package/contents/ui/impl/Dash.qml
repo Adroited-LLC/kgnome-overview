@@ -35,7 +35,8 @@ Item {
         if (!backend) {
             return out;
         }
-        backend.revision;
+        backend.favoritesRevision;
+        backend.appsRevision;
         const seen = {};
         const n = backend.count("favorites");
         for (let i = 0; i < n; ++i) {
@@ -241,11 +242,7 @@ Item {
                             return;
                         }
                         // GNOME: click focuses a running app, middle/Ctrl-click opens a new window
-                        if (dashIcon.wins.length > 0 && mouse.button === Qt.LeftButton && !(mouse.modifiers & Qt.ControlModifier)) {
-                            dash.effect.activateWindow(dashIcon.wins[dashIcon.wins.length - 1]);
-                        } else {
-                            dash.effect.newWindow(it.storageId);
-                        }
+                        dash.effect.launchAppId(it.storageId, mouse.button, mouse.modifiers);
                     }
                     onCanceled: {
                         if (dragging) {
@@ -316,6 +313,10 @@ Item {
                 id: showAppsArea
                 anchors.fill: parent
                 hoverEnabled: true
+                Accessible.role: Accessible.Button
+                Accessible.name: showAppsLabel.text
+                Accessible.checkable: true
+                Accessible.checked: parent.checked
                 onClicked: dash.effect.setState(parent.checked ? dash.effect.stateWindowPicker : dash.effect.stateAppGrid)
             }
         }

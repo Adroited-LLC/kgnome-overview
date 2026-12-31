@@ -3,6 +3,7 @@
 // GNOME app folder tile (.app-folder: raised tile button): a 2x2 preview of
 // the first apps (FOLDER_SUBICON_FRACTION 0.4 of the icon size) and the name.
 import QtQuick
+import org.kde.kirigami as Kirigami
 import "Layout.js" as L
 
 Item {
@@ -17,14 +18,20 @@ Item {
     property bool hovered: false
     property bool pressed: false
     property bool showLabel: true
+    property bool focusRing: false     // keyboard focus (PagedGrid.focusIndex)
     readonly property int padding: Math.round(12 * s)
     readonly property int subSize: Math.floor(L.FOLDER_SUBICON_FRACTION * iconSize)
+
+    Accessible.role: Accessible.Button
+    Accessible.name: folder ? folder.name : ""
 
     Rectangle {
         anchors.fill: parent
         radius: tile.radius
         // tile_button($system_base_color, raised) on the overview background
         color: Qt.rgba(1, 1, 1, tile.pressed ? 0.16 : tile.hovered ? 0.12 : 0.07)
+        border.width: tile.focusRing ? Math.round(2 * tile.s) : 0
+        border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.7)
         Behavior on color { ColorAnimation { duration: 100 } }
     }
 
@@ -38,7 +45,7 @@ Item {
             model: tile.folder ? Math.min(4, tile.folder.apps.length) : 0
             delegate: AsyncIcon {
                 required property int index
-                readonly property var app: tile.backend ? (tile.backend.revision, tile.backend.appAt("apps", tile.folder.apps[index])) : null
+                readonly property var app: tile.backend ? (tile.backend.appsRevision, tile.backend.appAt("apps", tile.folder.apps[index])) : null
                 size: tile.subSize
                 iconPath: app ? app.iconPath : ""
                 fallback: app ? app.icon : ""

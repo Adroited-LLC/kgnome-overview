@@ -42,10 +42,38 @@ kpackagetool6 --type Plasma/Applet --remove org.kgnome.systemsheet 2>/dev/null |
 
 echo ">> Removing effect package"
 kpackagetool6 --type KWin/Effect --remove "$EFFECT_ID" 2>/dev/null || true
-# the panel launcher (put Kickoff back first: scripts/restore-defaults.sh)
-kpackagetool6 --type Plasma/Applet --remove org.kgnome.overview.showapps 2>/dev/null || true
-# pre-1.1 id of the same plasmoid
-kpackagetool6 --type Plasma/Applet --remove org.kgnome.overview.launcher 2>/dev/null || true
+
+# The panel launcher: if Show Apps is still on a panel, put Kickoff back in
+# its place first (same swap as scripts/restore-defaults.sh), otherwise the
+# panel is left with a broken applet
+APPLETSRC="${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc"
+REMOVE_LAUNCHER=1
+if [[ -f "$APPLETSRC" ]] && grep -qxE 'plugin=org\.kgnome\.overview\.(showapps|launcher)' "$APPLETSRC"; then
+    echo ">> Panel: Show Apps -> Kickoff"
+    if [[ -n "$QDBUS" ]] && "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+for (const p of panels()) {
+    for (const w of p.widgets("org.kgnome.overview.showapps").concat(p.widgets("org.kgnome.overview.launcher"))) {
+        const i = w.index;
+        w.remove();
+        const k = p.addWidget("org.kde.plasma.kickoff");
+        k.index = i;
+        print("re-added Kickoff " + k.id + " at " + i);
+    }
+}' | sed 's/^/   /'; then
+        :
+    else
+        REMOVE_LAUNCHER=0
+        echo "   WARNING: Show Apps is still on a panel and plasmashell could not be scripted" >&2
+        echo "   (no qdbus, or plasmashell not running). Kept the plasmoid so the panel" >&2
+        echo "   isn't left with a broken applet: run scripts/restore-defaults.sh (or" >&2
+        echo "   replace it by hand), then ./uninstall.sh again." >&2
+    fi
+fi
+if [[ $REMOVE_LAUNCHER == 1 ]]; then
+    kpackagetool6 --type Plasma/Applet --remove org.kgnome.overview.showapps 2>/dev/null || true
+    # pre-1.1 id of the same plasmoid
+    kpackagetool6 --type Plasma/Applet --remove org.kgnome.overview.launcher 2>/dev/null || true
+fi
 
 echo ">> Removing QML module"
 for libdir in lib64 lib; do
@@ -54,6 +82,14 @@ for libdir in lib64 lib; do
         # Only the files we install.
         rm -f "$d"/libkgnomeoverviewplugin.so "$d"/qmldir "$d"/kgnomeoverviewplugin.qmltypes "$d"/kde-qmlmodule.version
         rmdir "$d" "$(dirname "$d")" 2>/dev/null || true
+    fi
+done
+
+echo ">> Removing helper"
+for d in "$PREFIX"/libexec "$PREFIX"/lib*/libexec; do
+    if [[ -e "$d/kgnome-overview-uninstall" ]]; then
+        rm -f "$d/kgnome-overview-uninstall"
+        rmdir "$d" 2>/dev/null || true
     fi
 done
 

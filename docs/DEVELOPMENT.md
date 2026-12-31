@@ -101,12 +101,40 @@ The C++ module provides the following:
 
 - `AppsModel`: visible applications from `KApplicationTrader`, sorted
   alphabetically, refreshed when KSycoca changes. It can also list favourites
-  (`favoritesOnly`) or filter results (`filterString`).
+  (`favoritesOnly`) or filter results (`filterString`). All instances share
+  one `AppCatalog` (`src/appcatalog.cpp`): one query and one round of icon
+  lookups per KSycoca change (debounced 300 ms), not one per model, since it
+  all runs on KWin's main thread. An icon theme switch (kdeglobals) also
+  refreshes it.
 - `Launcher.launch(id)`: runs `kstart --application <id>` (falling back to
   `gtk-launch`, then `gio launch`) through `QProcess::startDetached`, so apps
   are not children of KWin.
 - Icon path resolution: theme lookup in C++, so QML can decode icons with
   `Image { asynchronous: true }`.
+- `Uninstaller` (`src/uninstaller.cpp`): `info(id)`, `canUninstall(id)`,
+  `uninstall(id)`, `busyIds`, `finished(...)`. `info()` only looks at where
+  the `.desktop` file lives (`src/apporigin.cpp`: Flatpak export dir, snapd,
+  `~/.local/share/applications`, `/usr` or `/opt`) and is cached. The removal
+  itself runs in the `kgnome-overview-uninstall` helper (`src/helper/`),
+  started with `QProcess`, one at a time. KWin never waits for PackageKit,
+  Flatpak or a polkit prompt, and a helper crash can't take the session
+  down. The helper writes JSON lines to stdout and sends the desktop
+  notification. Try it by hand:
+
+  ```sh
+  ~/.local/lib64/libexec/kgnome-overview-uninstall --info org.kde.kate
+  ~/.local/lib64/libexec/kgnome-overview-uninstall --dry-run org.kde.kate   # PackageKit simulate, changes nothing
+  ```
+
+  Distribution packages: PackageKit `SearchFiles` (which installed package
+  owns the `.desktop` file), then `RemovePackages` with `allow_deps=false`
+  and `autoremove=false`, so it refuses instead of taking other packages
+  along. Protected ids and package names are in `apporigin.cpp`.
+
+The effect's two module backends share their body (`BackendBase.qml`);
+`BackendModule.qml`/`BackendLocal.qml.in` only differ in the import. Each
+model has its own change counter (`appsRevision`, `favoritesRevision`,
+`searchRevision`), so a search keystroke doesn't rebuild the app grid.
 
 ### Why `impl-<timestamp>` and the kwin-wayland symlink?
 
@@ -164,4 +192,10 @@ from a script.
 - `dev/drive.sh 'JS'`: with `DevHooks=true` in `[Effect-kgnomeoverview]`, run
   JS inside the effect (`effect`, `view`, `workspace` in scope), e.g. to
   simulate drags: `view.beginWindowDrag(w, p)`, `view.moveWindowDrag(p)`,
-  `view.endWindowDrag(p)`, `view.iconDragBegin(...)`.
+  `view.endWindowDrag(p)`, `view.iconDragBegin(...)`. Edit mode and the
+  uninstall dialog: `effect.editMode = true`, `effect.requestUninstall(id)`,
+  `view.appGridItem.paged.badgeHitTest(x, y)`, and `view.handleKey({key:
+  Qt.Key_Menu, modifiers: 0, accepted: false})` for keys. Since the C++
+  plugin only changes after a re-login, `effect.uninstallerOverride` takes a
+  QML stand-in with the `Uninstaller` API (`info`, `canUninstall`,
+  `uninstall`, `busyIds`, `revision`) to try the UI in the running session.

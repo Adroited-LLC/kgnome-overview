@@ -209,14 +209,24 @@
      </property>
     </widget>
    </item>
-   <item row="13" column="0">
+   <item row="13" column="0" colspan="2">
+    <widget class="QCheckBox" name="kcfg_FullscreenToNewDesktop">
+     <property name="text">
+      <string>Move fullscreen and maximized windows to a new desktop (macOS-style)</string>
+     </property>
+     <property name="toolTip">
+      <string>Maximized windows become fullscreen on a dedicated desktop (exit with F11, Meta+Backspace, or Alt+F3). Closing or leaving fullscreen removes the desktop.</string>
+     </property>
+    </widget>
+   </item>
+   <item row="14" column="0">
     <widget class="QLabel" name="labelMetaCycle">
      <property name="text">
       <string>Meta key:</string>
      </property>
     </widget>
    </item>
-   <item row="13" column="1">
+   <item row="14" column="1">
     <widget class="QComboBox" name="kcfg_MetaCycle">
      <item><property name="text"><string>Cycle: window picker, app grid, close</string></property></item>
      <item><property name="text"><string>Toggle the window picker (GNOME)</string></property></item>

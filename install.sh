@@ -63,9 +63,11 @@ if (( ${#missing[@]} )); then
 fi
 
 echo ">> Configuring and building"
+mkdir -p "$BUILD_DIR"
+CMAKE_LOG="$BUILD_DIR/cmake.log"
 cmake -S "$SRC_DIR" -B "$BUILD_DIR" -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF >/dev/null 2>"$BUILD_DIR.cmake.log" \
-    || { cat "$BUILD_DIR.cmake.log" >&2; echo >&2; deps_hint; exit 1; }
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF >/dev/null 2>"$CMAKE_LOG" \
+    || { cat "$CMAKE_LOG" >&2; echo >&2; deps_hint; exit 1; }
 cmake --build "$BUILD_DIR" -j"$(nproc)"
 
 echo ">> Installing QML module"
@@ -87,17 +89,52 @@ for f in "$STAGED_MODULE_DIR"/*; do
 done
 echo "   $MODULE_DIR"
 
+# Helper executable (prefix's libexec dir), same temp-name + rename as above
+STAGED_HELPER=$(find "$STAGE" -type f -name kgnome-overview-uninstall | head -n1)
+if [[ -n "$STAGED_HELPER" ]]; then
+    HELPER=${STAGED_HELPER#"$STAGE"}                   # e.g. ~/.local/libexec/kgnome-overview-uninstall
+    mkdir -p "$(dirname "$HELPER")"
+    cp -f "$STAGED_HELPER" "$(dirname "$HELPER")/.kgnome-overview-uninstall.new"
+    mv -f "$(dirname "$HELPER")/.kgnome-overview-uninstall.new" "$HELPER"
+    echo "   $HELPER"
+else
+    echo "   WARNING: helper kgnome-overview-uninstall not built, skipped" >&2
+fi
+
 echo ">> Installing KWin effect package"
 PKG_STAGE="$BUILD_DIR/package"
 # Fresh implementation directory per install: KWin's shared QML engine caches
 # compiled QML by URL for the whole session (see contents/ui/main.qml).
 IMPL_DIR="impl-$(date +%Y%m%d%H%M%S)"
-rm -rf "$PKG_STAGE"
+# BUILD_DIR may come from the environment: only wipe inside a real build dir
+if [[ -e "$PKG_STAGE" ]]; then
+    if [[ "$BUILD_DIR" == "$SRC_DIR"/* || -f "$BUILD_DIR/CMakeCache.txt" || -d "$BUILD_DIR/CMakeFiles" ]]; then
+        rm -rf "$PKG_STAGE"
+    else
+        echo "refusing to remove $PKG_STAGE: $BUILD_DIR does not look like a build directory" >&2
+        exit 1
+    fi
+fi
 cp -r "$SRC_DIR/package" "$PKG_STAGE"
 IMPL="$PKG_STAGE/contents/ui/impl"
 sed "s|@KGO_QML_MODULE_DIR@|$MODULE_DIR|g" "$IMPL/BackendLocal.qml.in" > "$IMPL/BackendLocal.qml"
 rm -f "$IMPL/BackendLocal.qml.in"
 mv "$IMPL" "$PKG_STAGE/contents/ui/$IMPL_DIR"
+# --no-load: the running effect keeps using its impl dir (kwinrc ImplDir as it
+# was when KWin loaded it) and creates some components lazily, so --upgrade
+# must not delete it. Carry the installed impl-* dirs over into the new
+# package; a later install with loading drops them again. (All of them, not
+# just ImplDir: after several --no-load installs ImplDir no longer names the
+# one KWin is running.)
+if [[ $LOAD == 0 ]]; then
+    OLD_PKG=$(kpackagetool6 --type KWin/Effect --show "$EFFECT_ID" 2>/dev/null | sed -n 's/^ *Path *: *//p' | head -n1 || true)
+    [[ -n "$OLD_PKG" ]] || OLD_PKG="${XDG_DATA_HOME:-$HOME/.local/share}/kwin/effects/$EFFECT_ID"
+    for d in "${OLD_PKG%/}"/contents/ui/impl-*/; do
+        [[ -d "$d" ]] || continue
+        name=$(basename "$d")
+        [[ -e "$PKG_STAGE/contents/ui/$name" ]] || cp -r "$d" "$PKG_STAGE/contents/ui/$name"
+    done
+fi
 if kpackagetool6 --type KWin/Effect --show "$EFFECT_ID" >/dev/null 2>&1; then
     kpackagetool6 --type KWin/Effect --upgrade "$PKG_STAGE"
 else
@@ -169,7 +206,7 @@ if [[ $LOAD == 1 ]]; then
     echo ">> System menu on the Show Apps panel"
     APPLETSRC="${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc"
     if [[ -f "$APPLETSRC" ]] && ! grep -qx "plugin=org.kgnome.systemsheet" "$APPLETSRC"; then
-        BK="$SRC_DIR/backup/$(date +%Y%m%d-%H%M%S)-install"
+        BK="${XDG_STATE_HOME:-$HOME/.local/state}/kgnome-overview/backup/$(date +%Y%m%d-%H%M%S)-install"
         mkdir -p "$BK" && cp -p "$APPLETSRC" "$BK/"
         echo "   backup: $BK"
     fi
@@ -177,7 +214,8 @@ if [[ $LOAD == 1 ]]; then
 fi
 
 # Making it the default changes the Meta key, the hot corner and the panel
-# launcher: opt-in only. Backups go to backup/<timestamp>/.
+# launcher: opt-in only. Backups go to
+# ${XDG_STATE_HOME:-~/.local/state}/kgnome-overview/backup/<timestamp>/.
 if [[ $LOAD == 1 && $MAKE_DEFAULT == ask && -t 0 && -t 1 ]]; then
     echo
     echo "Make the GNOME-style overview the default? This binds the Meta key, sets the"

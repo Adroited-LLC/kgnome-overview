@@ -33,7 +33,7 @@ Item {
     readonly property QtObject backend: effect.backend
     readonly property real s: screenView.s
     readonly property int maxApps: 12
-    readonly property int appCount: backend && active ? Math.min(maxApps, (backend.revision, backend.count("search"))) : 0
+    readonly property int appCount: backend && active ? Math.min(maxApps, (backend.searchRevision, backend.count("search"))) : 0
     readonly property int listCount: listView.count
     readonly property int panelWidth: Math.min(width - 2 * screenView.spacing, Math.round(1000 * s))
     readonly property int panelPadding: Math.round(12 * s)
@@ -264,8 +264,14 @@ Item {
     }
 
     // --- KRunner results, minus apps that are already in the app row ------------
+    // names (lower case) and desktop file names ("org.kde.dolphin.desktop") of
+    // the app row
     readonly property var appNames: {
         const names = {};
+        if (!backend) {
+            return names;
+        }
+        backend.searchRevision;
         for (let i = 0; i < appCount; ++i) {
             const a = backend.appAt("search", i);
             if (a && a.name) {
@@ -274,7 +280,23 @@ Item {
         }
         return names;
     }
+    readonly property var appDesktopIds: {
+        const ids = {};
+        if (!backend) {
+            return ids;
+        }
+        backend.searchRevision;
+        for (let i = 0; i < appCount; ++i) {
+            const a = backend.appAt("search", i);
+            if (a && a.storageId) {
+                const id = String(a.storageId);
+                ids[id.endsWith(".desktop") ? id : id + ".desktop"] = true;
+            }
+        }
+        return ids;
+    }
     onAppNamesChanged: filtered.invalidateFilter()
+    onAppDesktopIdsChanged: filtered.invalidateFilter()
 
     Milou.ResultsModel {
         id: krunner
@@ -285,10 +307,23 @@ Item {
         id: filtered
         sourceModel: krunner
         filterRowCallback: (row, parent) => {
+            // The model doesn't expose the runner id ("krunner_services") and
+            // the category is translated ("Anwendungen"), so: the same
+            // .desktop file as an app in the row is a duplicate whatever the
+            // runner; else a services runner match (its match ids are
+            // "exec://<command>") with an app's name
             const idx = krunner.index(row, 0, parent);
+            const urls = krunner.data(idx, Milou.ResultsModel.UrlsRole) || [];
+            for (let i = 0; i < urls.length; ++i) {
+                const url = String(urls[i]);
+                if (url.endsWith(".desktop") && results.appDesktopIds[url.substring(url.lastIndexOf("/") + 1)] === true) {
+                    return false;
+                }
+            }
+            const matchId = String(krunner.data(idx, Milou.ResultsModel.IdRole) || "");
             const category = String(krunner.data(idx, Milou.ResultsModel.CategoryRole) || "");
             const name = String(krunner.data(idx, Qt.DisplayRole) || "").toLowerCase();
-            return !(category === "Applications" && results.appNames[name] === true);
+            return !((matchId.startsWith("exec://") || category === "Applications") && results.appNames[name] === true);
         }
     }
 
@@ -324,7 +359,7 @@ Item {
                         iconSize: Math.round(64 * results.s)
                         selected: results.selSection === "apps" && results.selIndex === index
                         focusRing: selected && results.resultsFocused
-                        app: results.backend ? (results.backend.revision, results.backend.appAt("search", index)) : null
+                        app: results.backend ? (results.backend.searchRevision, results.backend.appAt("search", index)) : null
                         onActivated: results.effect.launch("search", index)
                         // GNOME: app search results have the app menu too
                         menuEnabled: app !== null && !!app.storageId

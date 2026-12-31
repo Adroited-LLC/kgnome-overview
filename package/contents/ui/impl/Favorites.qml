@@ -15,6 +15,9 @@ QtObject {
     // desktop file ids ("org.kde.dolphin.desktop"), in dash order
     property var ids: []
     property bool ready: false
+    // resolved id ("firefox.desktop") -> the favourite's own id as stored
+    // ("preferred://browser", "applications:firefox.desktop"); rebuilt by rowIds()
+    property var _rawById: ({})
 
     readonly property Kicker.KAStatsFavoritesModel model: Kicker.KAStatsFavoritesModel {}
 
@@ -40,24 +43,31 @@ QtObject {
     // ids of the model's rows (resolved: preferred://browser -> the browser)
     function rowIds() {
         const out = [];
+        const raw = {};
         for (let i = 0; i < model.count; ++i) {
             const idx = model.index(i, 0);
             // Kicker's FavoriteIdRole, then the URL role as a fallback
-            let id = normalize(model.data(idx, Qt.UserRole + 3));
+            const favId = String(model.data(idx, Qt.UserRole + 3) || "");
+            let id = normalize(favId);
             if (!id.endsWith(".desktop")) {
                 const url = String(model.data(idx, Qt.UserRole + 10) || "");
                 id = url.endsWith(".desktop") ? url.substring(url.lastIndexOf("/") + 1) : id;
             }
             out.push(id);
+            if (favId.length > 0 && raw[id] === undefined) {
+                raw[id] = favId;
+            }
         }
+        _rawById = raw;
         return out;
     }
     function refresh() {
         const next = rowIds().filter(x => x.endsWith(".desktop"));
+        // only assign on a real change: every assignment resets the dash models
         if (next.join(",") !== ids.join(",")) {
             console.info("kgnome-overview: favourites (" + client + "):", next.length);
+            ids = next;
         }
-        ids = next;
         ready = true;
     }
     function full(id) {
@@ -80,10 +90,15 @@ QtObject {
             model.addFavorite(full(id));
         }
     }
+    // by the favourite's stored id: one kept as preferred://browser can't be
+    // removed as "applications:firefox.desktop"
     function remove(id) {
-        model.removeFavorite(full(id));
+        const d = id.endsWith(".desktop") ? id : id + ".desktop";
+        indexOf(id);   // refreshes _rawById
+        model.removeFavorite(_rawById[d] || full(id));
     }
-    // position counted in the list without the moved item (GNOME's moveFavoriteToPos)
+    // position counted in the list without the moved item (GNOME's moveFavoriteToPos);
+    // by row, so favourites stored under another id (preferred://) move too
     function move(id, position) {
         const from = indexOf(id);
         if (from < 0) {

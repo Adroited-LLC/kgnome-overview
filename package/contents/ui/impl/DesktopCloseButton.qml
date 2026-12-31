@@ -17,9 +17,14 @@ Rectangle {
     property bool shown: false
     property real size: 22
 
+    Accessible.role: Accessible.Button
+    Accessible.name: "Close workspace"
+
     readonly property QtObject dyn: effect ? effect.dyn : null
     // updated imperatively: canClose() reads window lists that have no
-    // change signals (a binding would warn about non-bindable properties)
+    // change signals (a binding would warn about non-bindable properties).
+    // Only while it can be seen: every window change bumps dyn.revision, for
+    // every button on every screen; showing it updates it anyway.
     property bool closable: false
     function updateClosable() {
         closable = dyn !== null && effect.desktopCount > 1 && dyn.canClose(desktop);
@@ -29,7 +34,11 @@ Rectangle {
     Component.onCompleted: updateClosable()
     Connections {
         target: button.dyn
-        function onRevisionChanged() { button.updateClosable(); }
+        function onRevisionChanged() {
+            if (button.shown || closeArea.containsMouse) {
+                button.updateClosable();
+            }
+        }
     }
 
     width: size

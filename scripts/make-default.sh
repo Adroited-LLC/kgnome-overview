@@ -2,26 +2,32 @@
 # SPDX-FileCopyrightText: 2026 Matt Hoffer <matt@adroited.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Make kgnome-overview the default overview (user config only, no root):
-# backs up the touched config files to backup/<timestamp>/ first; undo with
-# scripts/restore-defaults.sh. Each step is idempotent.
+# backs up the touched config files to
+# ${XDG_STATE_HOME:-~/.local/state}/kgnome-overview/backup/<timestamp>/ first;
+# undo with scripts/restore-defaults.sh. Each step is idempotent.
 #   scripts/make-default.sh            all steps
 #   scripts/make-default.sh meta ...   only the named steps
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 QDBUS=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || ls /usr/lib*/qt6/bin/qdbus /usr/lib/*/qt6/bin/qdbus 2>/dev/null | head -n1 || true)
+[[ -n "$QDBUS" ]] || { echo "qdbus (Qt 6 tools) not found; install it and run again" >&2; exit 1; }
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+BACKUP_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/kgnome-overview/backup"
 GROUP=Effect-kgnomeoverview
 
 backup() {
     local ts dir
     ts=$(date +%Y%m%d-%H%M%S)
-    dir="backup/$ts"
+    dir="$BACKUP_ROOT/$ts"
     mkdir -p "$dir"
     for f in kwinrc kglobalshortcutsrc plasma-org.kde.plasma.desktop-appletsrc plasmashellrc \
              kactivitymanagerdrc kactivitymanagerd-statsrc; do
-        [[ -f "$CFG/$f" ]] && cp -p "$CFG/$f" "$dir/"
+        # if/then, not &&: a missing last file must not fail backup() under set -e
+        if [[ -f "$CFG/$f" ]]; then
+            cp -p "$CFG/$f" "$dir/"
+        fi
     done
-    echo ">> Backup: $PWD/$dir"
+    echo ">> Backup: $dir"
 }
 
 reconfigure() {
@@ -156,11 +162,15 @@ for (const p of panels()) {
     panel_layout | sed 's/^/   after:  /'
     after=$(favorites_count)
     echo "   favourites after: $after (client $(kreadconfig6 --file kwinrc --group "$GROUP" --key FavoritesClient))"
-    [[ "$before" == "$after" ]] || echo "   WARNING: favourites count changed" >&2
+    if [[ "$before" != "$after" ]]; then
+        echo "   WARNING: favourites count changed" >&2
+    fi
 }
 
 STEPS=(meta corner builtin gestures panel)
-[[ $# -gt 0 ]] && STEPS=("$@")
+if [[ $# -gt 0 ]]; then
+    STEPS=("$@")
+fi
 backup
 for s in "${STEPS[@]}"; do
     "step_$s"

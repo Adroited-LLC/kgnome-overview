@@ -16,7 +16,7 @@ FocusScope {
     // Provided by the bootstrap Loader in main.qml
     readonly property QtObject effect: parent ? parent.sceneEffect.controller : null
     readonly property QtObject targetScreen: parent ? parent.sceneScreen : null
-    readonly property QtObject backend: effect.backend
+    readonly property QtObject backend: effect ? effect.backend : null
 
     readonly property real sv: effect.stateValue
     readonly property real pickerFactor: Math.min(sv, 1)   // HIDDEN -> WINDOW_PICKER
@@ -86,11 +86,13 @@ FocusScope {
     // the screen height below the strip's bottom edge, minimum size at the
     // edge and over the strip. Returns 0 (far) .. 1 (at/over the strip).
     readonly property real stripBottom: gridFactor > 0.5
-                                        ? (effect.desktopCount > 0 ? workspaceRect(0).y + workspaceRect(0).height : -1)
+                                        ? (effect.desktopCount > 0 ? firstWsRect.y + firstWsRect.height : -1)
                                         : (thumbnailsShown ? thumbnails.y + thumbnails.height : -1)
     readonly property real stripHeight: gridFactor > 0.5
-                                        ? (effect.desktopCount > 0 ? workspaceRect(0).height : 0)
+                                        ? (effect.desktopCount > 0 ? firstWsRect.height : 0)
                                         : thumbnailsHeight
+    // computed once per frame instead of up to three times
+    readonly property var firstWsRect: gridFactor > 0.5 && effect.desktopCount > 0 ? workspaceRect(0) : L.rect(0, 0, 0, 0)
     function stripApproach(p) {
         if (stripBottom < 0 || stripHeight <= 0) {
             return 0;
@@ -368,13 +370,32 @@ FocusScope {
     }
 
     function handleKey(event) {
+        // the uninstall confirmation is modal
+        if (effect.uninstallConfirm.length > 0) {
+            if (event.key === Qt.Key_Escape) {
+                confirmDialog.cancel();
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                confirmDialog.accept();
+            }
+            event.accepted = true;
+            return;
+        }
         if (appMenuFor.length > 0) {
             if (event.key === Qt.Key_Escape) {
                 appMenu.close();
                 event.accepted = true;
                 return;
             }
+            if (appMenu.navigate(event.key)) {
+                event.accepted = true;
+                return;
+            }
             appMenu.close();
+        }
+        if (event.key === Qt.Key_Escape && effect.editMode) {
+            effect.editMode = false;
+            event.accepted = true;
+            return;
         }
         if (event.key === Qt.Key_Escape) {
             if (effect.folderOpen.length > 0) {
@@ -389,7 +410,24 @@ FocusScope {
             if (searching) {
                 searchResults.activateSelected();
                 event.accepted = true;
+            } else if (gridKeysActive && keyGrid.focusedEntry) {
+                keyGrid.entryActivated(keyGrid.focusedEntry, Qt.LeftButton, event.modifiers);
+                event.accepted = true;
             }
+        } else if (gridKeysActive && keyGrid.focusedEntry
+                   && (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)))) {
+            // the app menu from the keyboard (GNOME: Menu key / Shift+F10)
+            if (keyGrid.focusedEntry.kind === "app") {
+                appMenu.open(keyGrid.focusedEntry.id, keyGrid.focusedMenuPoint(), true, true);
+            }
+            event.accepted = true;
+        } else if (gridKeysActive && effect.editMode && keyGrid.focusedEntry
+                   && (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace)) {
+            // edit mode: Delete is the red x of the focused app
+            if (keyGrid.focusedEntry.kind === "app") {
+                effect.requestUninstall(keyGrid.focusedEntry.id);
+            }
+            event.accepted = true;
         } else if (searching && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
                    && (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Tab
                        || event.key === Qt.Key_Backtab
@@ -408,18 +446,23 @@ FocusScope {
             } else if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
                 searchResults.focusEntry();
             }
-        } else if (!searching && effect.folderOpen.length === 0 && effect.targetState === effect.stateAppGrid) {
-            if (event.key === Qt.Key_Left || event.key === Qt.Key_PageUp) {
-                appGrid.previousPage();
+        } else if (gridKeysActive) {
+            // GNOME: arrows move the focus between icons, pages follow
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                if (keyGrid.moveFocus(event.key)) {
+                    event.accepted = true;
+                }
+            } else if (event.key === Qt.Key_PageUp) {
+                keyGrid.previousPage();
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_PageDown) {
-                appGrid.nextPage();
+            } else if (event.key === Qt.Key_PageDown) {
+                keyGrid.nextPage();
                 event.accepted = true;
             } else if (event.key === Qt.Key_Home) {
-                appGrid.goToPage(0);
+                keyGrid.goToPage(0);
                 event.accepted = true;
             } else if (event.key === Qt.Key_End) {
-                appGrid.goToPage(appGrid.pageCount - 1);
+                keyGrid.goToPage(keyGrid.pageCount - 1);
                 event.accepted = true;
             }
         } else if (!searching && effect.targetState === effect.stateWindowPicker
@@ -433,6 +476,10 @@ FocusScope {
     }
     Keys.onPressed: event => handleKey(event)
 
+    // the grid arrow keys act on: the open folder's, else the app grid's
+    readonly property bool gridKeysActive: !searching && effect.targetState === effect.stateAppGrid && !folderDialog.renaming
+    readonly property Item keyGrid: effect.folderOpen.length > 0 ? folderDialog.grid : appGrid.paged
+
     KWinComponents.WindowModel {
         id: stackModel
     }
@@ -441,6 +488,8 @@ FocusScope {
     property bool devShowCloseButtons: false    // show every hover x (screenshots)
     readonly property Item thumbnailsBox: thumbnails
     readonly property Item dashItem: dash
+    readonly property Item appGridItem: appGrid
+    readonly property Item confirmDialogItem: confirmDialog
 
     Component.onCompleted: effect.registerView(root)
     Component.onDestruction: effect.unregisterView(root)
@@ -728,6 +777,13 @@ FocusScope {
     AppMenu {
         id: appMenu
         z: 98
+        anchors.fill: parent
+        screenView: root
+    }
+
+    ConfirmDialog {
+        id: confirmDialog
+        z: 99
         anchors.fill: parent
         screenView: root
     }

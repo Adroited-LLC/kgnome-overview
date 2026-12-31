@@ -15,7 +15,7 @@ import "parts/Gnome.js" as G
 
 Rectangle {
     id: sheet
-    property var sessions
+    property var sessions   // SessionManagement; null until the owner sets it
     property bool showUserHeader: false
     property bool showToggles: true
     property bool showDarkStyle: true
@@ -145,285 +145,285 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         clip: interactive
 
-    ColumnLayout {
-        id: column
-        width: flick.width
-        spacing: G.gridSpacing * sheet.u
-
-        // Optional (GNOME 50 doesn't show the user in this menu)
-        RowLayout {
-            visible: sheet.showUserHeader
-            spacing: G.gridSpacing * sheet.u
-            Rectangle {   // avatar: ~/.face.icon / AccountsService picture, else an icon
-                Layout.preferredWidth: 40 * sheet.u
-                Layout.preferredHeight: 40 * sheet.u
-                radius: width / 2
-                color: sheet.pal.button
-                clip: true
-                Image {
-                    id: face
-                    anchors.fill: parent
-                    source: kuser.faceIconUrl
-                    sourceSize: Qt.size(width * 2, height * 2)
-                    fillMode: Image.PreserveAspectCrop
-                    cache: false
-                    visible: false
-                }
-                Kirigami.ShadowedTexture {
-                    anchors.fill: parent
-                    visible: face.status === Image.Ready
-                    radius: width / 2
-                    source: face
-                }
-                Kirigami.Icon {
-                    anchors.centerIn: parent
-                    width: 24 * sheet.u; height: width
-                    visible: face.status !== Image.Ready
-                    source: "user-symbolic"
-                    fallback: "user-identity"
-                    color: sheet.pal.fg
-                    isMask: true
-                }
-            }
-            Text {
-                Layout.fillWidth: true
-                text: kuser.fullName || kuser.loginName
-                color: sheet.pal.fg
-                font.weight: Font.Bold
-                font.pixelSize: G.titlePt * 4 / 3 * sheet.u * 1.1
-                elide: Text.ElideRight
-            }
-        }
-
-        // System row (status/system.js SystemItem) and, right below it, the
-        // Power Off menu; in their own spacing-free column so the menu's gap
-        // grows with it (Expander)
         ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: G.systemRowSpacing * sheet.u
-            Loader {
-                id: battery
-                source: "parts/BatteryItem.qml"
-                visible: status === Loader.Ready && item.available
-                onLoaded: { item.u = Qt.binding(() => sheet.u); item.pal = Qt.binding(() => sheet.pal); }
-                Connections {
-                    target: battery.item
-                    function onActivated() { sheet.closeRequested(); }
+            id: column
+            width: flick.width
+            spacing: G.gridSpacing * sheet.u
+
+            // Optional (GNOME 50 doesn't show the user in this menu)
+            RowLayout {
+                visible: sheet.showUserHeader
+                spacing: G.gridSpacing * sheet.u
+                Rectangle {   // avatar: ~/.face.icon / AccountsService picture, else an icon
+                    Layout.preferredWidth: 40 * sheet.u
+                    Layout.preferredHeight: 40 * sheet.u
+                    radius: width / 2
+                    color: sheet.pal.button
+                    clip: true
+                    Image {
+                        id: face
+                        anchors.fill: parent
+                        source: kuser.faceIconUrl
+                        sourceSize: Qt.size(width * 2, height * 2)
+                        fillMode: Image.PreserveAspectCrop
+                        cache: false
+                        visible: false
+                    }
+                    Kirigami.ShadowedTexture {
+                        anchors.fill: parent
+                        visible: face.status === Image.Ready
+                        radius: width / 2
+                        source: face
+                    }
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: 24 * sheet.u; height: width
+                        visible: face.status !== Image.Ready
+                        source: "user-symbolic"
+                        fallback: "user-identity"
+                        color: sheet.pal.fg
+                        isMask: true
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: kuser.fullName || kuser.loginName
+                    color: sheet.pal.fg
+                    font.weight: Font.Bold
+                    font.pixelSize: G.titlePt * 4 / 3 * sheet.u * 1.1
+                    elide: Text.ElideRight
                 }
             }
-            Item { Layout.fillWidth: true; visible: battery.visible }   // laptop spacer
-            IconButton {
-                u: sheet.u
-                pal: sheet.pal
-                iconName: "camera-photo-symbolic"
-                toolTip: i18n("Take Screenshot")
-                onClicked: sheet.screenshot()
-            }
-            IconButton {
-                u: sheet.u
-                pal: sheet.pal
-                iconName: "configure-symbolic"
-                toolTip: i18n("Settings")
-                onClicked: sheet.openSettings()
-            }
-            Item { Layout.fillWidth: true; visible: !battery.visible }  // desktop spacer
-            IconButton {
-                u: sheet.u
-                pal: sheet.pal
-                visible: sheet.sessions.canLock
-                iconName: "system-lock-screen-symbolic"
-                toolTip: i18n("Lock Screen")
-                onClicked: sheet.lock()
-            }
-            IconButton {
-                u: sheet.u
-                pal: sheet.pal
-                iconName: "system-shutdown-symbolic"
-                toolTip: i18n("Power Off / Log Out")
-                checked: sheet.powerMenuOpen
-                onClicked: sheet.powerMenuOpen = !sheet.powerMenuOpen
-            }
-        }
 
-        // Power submenu (ShutdownItem menu, header "Power Off")
-        // slides open inline, pushing the sliders and toggles down
-        Expander {
-            // .quick-toggle-menu: card, radius 24, margin-top 12, padding 12
-            open: sheet.powerMenuOpen
-            u: sheet.u
-            pal: sheet.pal
-            fullHeight: menuColumn.implicitHeight + 2 * G.basePadding * 2 * sheet.u
-
+            // System row (status/system.js SystemItem) and, right below it, the
+            // Power Off menu; in their own spacing-free column so the menu's gap
+            // grows with it (Expander)
             ColumnLayout {
-                id: menuColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: G.basePadding * 2 * sheet.u
+                Layout.fillWidth: true
                 spacing: 0
-
-                RowLayout {   // .quick-toggle-menu .header
-                    Layout.bottomMargin: G.basePadding * 2 * sheet.u
-                    spacing: G.basePadding * 2 * sheet.u
-                    Rectangle {   // .header .icon: 24px icon, padding 9, fg 20%
-                        Layout.preferredWidth: (G.iconSize * 1.5 + 2 * 1.5 * G.basePadding) * sheet.u
-                        Layout.preferredHeight: Layout.preferredWidth
-                        radius: width / 2
-                        color: sheet.pal.headerIcon
-                        Kirigami.Icon {
-                            anchors.centerIn: parent
-                            width: G.iconSize * 1.5 * sheet.u; height: width
-                            source: "system-shutdown-symbolic"
-                            color: sheet.pal.fg
-                            isMask: true
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: G.systemRowSpacing * sheet.u
+                    Loader {
+                        id: battery
+                        source: "parts/BatteryItem.qml"
+                        visible: status === Loader.Ready && item.available
+                        onLoaded: { item.u = Qt.binding(() => sheet.u); item.pal = Qt.binding(() => sheet.pal); }
+                        Connections {
+                            target: battery.item
+                            function onActivated() { sheet.closeRequested(); }
                         }
                     }
-                    Text {
-                        text: i18n("Power Off")
-                        color: sheet.pal.fg
-                        font.weight: Font.Bold
-                        font.pixelSize: 15 * 4 / 3 * sheet.u   // %title_3
+                    Item { Layout.fillWidth: true; visible: battery.visible }   // laptop spacer
+                    IconButton {
+                        u: sheet.u
+                        pal: sheet.pal
+                        iconName: "camera-photo-symbolic"
+                        toolTip: i18n("Take Screenshot")
+                        onClicked: sheet.screenshot()
+                    }
+                    IconButton {
+                        u: sheet.u
+                        pal: sheet.pal
+                        iconName: "configure-symbolic"
+                        toolTip: i18n("Settings")
+                        onClicked: sheet.openSettings()
+                    }
+                    Item { Layout.fillWidth: true; visible: !battery.visible }  // desktop spacer
+                    IconButton {
+                        u: sheet.u
+                        pal: sheet.pal
+                        visible: sheet.sessions?.canLock ?? false
+                        iconName: "system-lock-screen-symbolic"
+                        toolTip: i18n("Lock Screen")
+                        onClicked: sheet.lock()
+                    }
+                    IconButton {
+                        u: sheet.u
+                        pal: sheet.pal
+                        iconName: "system-shutdown-symbolic"
+                        toolTip: i18n("Power Off / Log Out")
+                        checked: sheet.powerMenuOpen
+                        onClicked: sheet.powerMenuOpen = !sheet.powerMenuOpen
                     }
                 }
-                MenuItemRow {
-                    Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
-                    visible: sheet.sessions.canSuspend
-                    text: i18n("Suspend")
-                    onTriggered: sheet.suspend()
+
+                // Power submenu (ShutdownItem menu, header "Power Off")
+                // slides open inline, pushing the sliders and toggles down
+                Expander {
+                    // .quick-toggle-menu: card, radius 24, margin-top 12, padding 12
+                    open: sheet.powerMenuOpen
+                    u: sheet.u
+                    pal: sheet.pal
+                    fullHeight: menuColumn.implicitHeight + 2 * G.basePadding * 2 * sheet.u
+
+                    ColumnLayout {
+                        id: menuColumn
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: G.basePadding * 2 * sheet.u
+                        spacing: 0
+
+                        RowLayout {   // .quick-toggle-menu .header
+                            Layout.bottomMargin: G.basePadding * 2 * sheet.u
+                            spacing: G.basePadding * 2 * sheet.u
+                            Rectangle {   // .header .icon: 24px icon, padding 9, fg 20%
+                                Layout.preferredWidth: (G.iconSize * 1.5 + 2 * 1.5 * G.basePadding) * sheet.u
+                                Layout.preferredHeight: Layout.preferredWidth
+                                radius: width / 2
+                                color: sheet.pal.headerIcon
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: G.iconSize * 1.5 * sheet.u; height: width
+                                    source: "system-shutdown-symbolic"
+                                    color: sheet.pal.fg
+                                    isMask: true
+                                }
+                            }
+                            Text {
+                                text: i18n("Power Off")
+                                color: sheet.pal.fg
+                                font.weight: Font.Bold
+                                font.pixelSize: 15 * 4 / 3 * sheet.u   // %title_3
+                            }
+                        }
+                        MenuItemRow {
+                            Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
+                            visible: sheet.sessions?.canSuspend ?? false
+                            text: i18n("Suspend")
+                            onTriggered: sheet.suspend()
+                        }
+                        MenuItemRow {
+                            Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
+                            visible: sheet.sessions?.canReboot ?? false
+                            text: i18n("Restart…")
+                            onTriggered: sheet.reboot()
+                        }
+                        MenuItemRow {
+                            Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
+                            visible: sheet.sessions?.canShutdown ?? false
+                            text: i18n("Power Off…")
+                            onTriggered: sheet.powerOff()
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.margins: G.basePadding * sheet.u
+                            implicitHeight: 1
+                            color: sheet.pal.menuSeparator
+                            visible: (sheet.sessions?.canLogout ?? false) || (sheet.sessions?.canSwitchUser ?? false)
+                        }
+                        MenuItemRow {
+                            Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
+                            visible: sheet.sessions?.canLogout ?? false
+                            text: i18n("Log Out…")
+                            onTriggered: sheet.logOut()
+                        }
+                        MenuItemRow {
+                            Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
+                            visible: sheet.sessions?.canSwitchUser ?? false
+                            text: i18n("Switch User…")
+                            onTriggered: sheet.switchUser()
+                        }
+                    }
                 }
-                MenuItemRow {
-                    Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
-                    visible: sheet.sessions.canReboot
-                    text: i18n("Restart…")
-                    onTriggered: sheet.reboot()
+
+            }
+
+            // Sliders (colspan 2)
+            Loader {
+                id: volume
+                Layout.fillWidth: true
+                source: "parts/VolumeSlider.qml"
+                visible: status === Loader.Ready && item.available
+                onLoaded: item.pal = Qt.binding(() => sheet.pal)
+            }
+            Loader {   // only while an app is recording, like GNOME
+                id: input
+                Layout.fillWidth: true
+                source: "parts/InputSlider.qml"
+                visible: status === Loader.Ready && item.available
+                onLoaded: item.pal = Qt.binding(() => sheet.pal)
+            }
+            Loader {
+                id: brightness
+                Layout.fillWidth: true
+                source: "parts/BrightnessSliders.qml"
+                visible: status === Loader.Ready && item.available
+                onLoaded: item.pal = Qt.binding(() => sheet.pal)
+            }
+
+            // Toggles (1 column each, N_QUICK_SETTINGS_COLUMNS = 2) in GNOME's
+            // order (panel.js _setupIndicators). A toggle's menu opens as a card
+            // spanning both columns right below the toggle's row.
+            GridLayout {
+                id: toggleGrid
+                Layout.fillWidth: true
+                visible: sheet.showToggles
+                columns: 2
+                // Row spacing comes from each toggle's top margin, so the menu
+                // card's row adds nothing while it is collapsed (see Expander).
+                rowSpacing: 0
+                columnSpacing: G.gridSpacing * sheet.u
+
+                Repeater {
+                    id: toggleRepeater
+                    onItemAdded: sheet.toggleRev++
+                    onItemRemoved: sheet.toggleRev++
+                    model: ["WiredToggle", "WifiToggle", "VpnToggle", "BluetoothToggle", "PowerModeToggle",
+                            "NightLightToggle", "DarkStyleToggle", "DndToggle", "KeyboardToggle", "AirplaneToggle"]
+                    Loader {
+                        id: toggleLoader
+                        required property string modelData
+                        required property int index
+                        readonly property int cell: { sheet.toggleRev; return sheet.cellOf(index); }
+                        readonly property int baseRow: Math.floor(cell / 2)
+                        Layout.row: baseRow + (sheet.cardRow >= 0 && baseRow > sheet.cardRow ? 1 : 0)
+                        Layout.column: cell % 2
+                        Layout.topMargin: baseRow > 0 ? G.gridSpacing * sheet.u : 0
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: G.toggleWidth * sheet.u
+                        active: modelData !== "DarkStyleToggle" || sheet.showDarkStyle
+                        source: "parts/" + modelData + ".qml"
+                        visible: status === Loader.Ready && item.available
+                        onVisibleChanged: {
+                            sheet.toggleRev++;
+                            if (!visible && sheet.openMenu === modelData) sheet.openMenu = "";
+                        }
+                        onLoaded: {
+                            sheet.toggleRev++;
+                            item.pal = Qt.binding(() => sheet.pal);
+                            item.menuOpen = Qt.binding(() => sheet.openMenu === modelData);
+                        }
+                        Connections {
+                            target: toggleLoader.item
+                            ignoreUnknownSignals: true
+                            function onOpenSettings() { sheet.closeRequested(); }
+                            function onMenuClicked() { sheet.openMenu = sheet.openMenu === toggleLoader.modelData ? "" : toggleLoader.modelData; }
+                        }
+                    }
                 }
-                MenuItemRow {
-                    Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
-                    visible: sheet.sessions.canShutdown
-                    text: i18n("Power Off…")
-                    onTriggered: sheet.powerOff()
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.margins: G.basePadding * sheet.u
-                    implicitHeight: 1
-                    color: sheet.pal.menuSeparator
-                    visible: sheet.sessions.canLogout || sheet.sessions.canSwitchUser
-                }
-                MenuItemRow {
-                    Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
-                    visible: sheet.sessions.canLogout
-                    text: i18n("Log Out…")
-                    onTriggered: sheet.logOut()
-                }
-                MenuItemRow {
-                    Layout.fillWidth: true; u: sheet.u; pal: sheet.pal
-                    visible: sheet.sessions.canSwitchUser
-                    text: i18n("Switch User…")
-                    onTriggered: sheet.switchUser()
+                MenuCard {
+                    id: toggleMenu
+                    readonly property var toggle: sheet.openToggle
+                    Layout.row: sheet.cardRow + 1
+                    Layout.column: 0
+                    Layout.columnSpan: 2
+                    open: sheet.menuRow >= 0
+                    // back in the layout's flow once fully shut
+                    onShownChanged: if (!shown && sheet.menuRow < 0) sheet.cardRow = -1
+                    u: sheet.u
+                    pal: sheet.pal
+                    // keep the last content while the card slides shut
+                    property var shown: null
+                    onToggleChanged: if (toggle) shown = toggle
+                    iconName: shown ? (shown.menuIcon || shown.iconName) : ""
+                    title: shown ? (shown.menuTitle || shown.title) : ""
+                    subtitle: shown ? shown.menuSubtitle : ""
+                    active: shown ? shown.checked : false
+                    content: shown ? shown.menu : null
                 }
             }
         }
-
-        }
-
-        // Sliders (colspan 2)
-        Loader {
-            id: volume
-            Layout.fillWidth: true
-            source: "parts/VolumeSlider.qml"
-            visible: status === Loader.Ready && item.available
-            onLoaded: item.pal = Qt.binding(() => sheet.pal)
-        }
-        Loader {   // only while an app is recording, like GNOME
-            id: input
-            Layout.fillWidth: true
-            source: "parts/InputSlider.qml"
-            visible: status === Loader.Ready && item.available
-            onLoaded: item.pal = Qt.binding(() => sheet.pal)
-        }
-        Loader {
-            id: brightness
-            Layout.fillWidth: true
-            source: "parts/BrightnessSliders.qml"
-            visible: status === Loader.Ready && item.available
-            onLoaded: item.pal = Qt.binding(() => sheet.pal)
-        }
-
-        // Toggles (1 column each, N_QUICK_SETTINGS_COLUMNS = 2) in GNOME's
-        // order (panel.js _setupIndicators). A toggle's menu opens as a card
-        // spanning both columns right below the toggle's row.
-        GridLayout {
-            id: toggleGrid
-            Layout.fillWidth: true
-            visible: sheet.showToggles
-            columns: 2
-            // Row spacing comes from each toggle's top margin, so the menu
-            // card's row adds nothing while it is collapsed (see Expander).
-            rowSpacing: 0
-            columnSpacing: G.gridSpacing * sheet.u
-
-            Repeater {
-                id: toggleRepeater
-                onItemAdded: sheet.toggleRev++
-                onItemRemoved: sheet.toggleRev++
-                model: ["WiredToggle", "WifiToggle", "VpnToggle", "BluetoothToggle", "PowerModeToggle",
-                        "NightLightToggle", "DarkStyleToggle", "DndToggle", "KeyboardToggle", "AirplaneToggle"]
-                Loader {
-                    id: toggleLoader
-                    required property string modelData
-                    required property int index
-                    readonly property int cell: { sheet.toggleRev; return sheet.cellOf(index); }
-                    readonly property int baseRow: Math.floor(cell / 2)
-                    Layout.row: baseRow + (sheet.cardRow >= 0 && baseRow > sheet.cardRow ? 1 : 0)
-                    Layout.column: cell % 2
-                    Layout.topMargin: baseRow > 0 ? G.gridSpacing * sheet.u : 0
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: G.toggleWidth * sheet.u
-                    active: modelData !== "DarkStyleToggle" || sheet.showDarkStyle
-                    source: "parts/" + modelData + ".qml"
-                    visible: status === Loader.Ready && item.available
-                    onVisibleChanged: {
-                        sheet.toggleRev++;
-                        if (!visible && sheet.openMenu === modelData) sheet.openMenu = "";
-                    }
-                    onLoaded: {
-                        sheet.toggleRev++;
-                        item.pal = Qt.binding(() => sheet.pal);
-                        item.menuOpen = Qt.binding(() => sheet.openMenu === modelData);
-                    }
-                    Connections {
-                        target: toggleLoader.item
-                        ignoreUnknownSignals: true
-                        function onOpenSettings() { sheet.closeRequested(); }
-                        function onMenuClicked() { sheet.openMenu = sheet.openMenu === toggleLoader.modelData ? "" : toggleLoader.modelData; }
-                    }
-                }
-            }
-            MenuCard {
-                id: toggleMenu
-                readonly property var toggle: sheet.openToggle
-                Layout.row: sheet.cardRow + 1
-                Layout.column: 0
-                Layout.columnSpan: 2
-                open: sheet.menuRow >= 0
-                // back in the layout's flow once fully shut
-                onShownChanged: if (!shown && sheet.menuRow < 0) sheet.cardRow = -1
-                u: sheet.u
-                pal: sheet.pal
-                // keep the last content while the card slides shut
-                property var shown: null
-                onToggleChanged: if (toggle) shown = toggle
-                iconName: shown ? (shown.menuIcon || shown.iconName) : ""
-                title: shown ? (shown.menuTitle || shown.title) : ""
-                subtitle: shown ? shown.menuSubtitle : ""
-                active: shown ? shown.checked : false
-                content: shown ? shown.menu : null
-            }
-        }
-    }
     }
 }

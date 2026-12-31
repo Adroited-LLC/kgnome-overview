@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "appcatalog.h"
+
 #include <QAbstractListModel>
 #include <QQmlEngine>
 #include <QStringList>
+#include <QTimer>
 #include <QVector>
 
 class KDirWatch;
 
 /**
- * Alphabetical list of the visible desktop applications (KApplicationTrader),
- * refreshed whenever the KSycoca database changes.
+ * Alphabetical list of the visible desktop applications (the shared
+ * AppCatalog), refreshed whenever the KSycoca database changes.
  *
  * With favoritesOnly: true it instead lists Plasma's application launcher
  * favourites (kactivitymanagerd-statsrc ordering), or favoriteIds if set,
@@ -71,21 +74,11 @@ Q_SIGNALS:
     void limitChanged();
 
 private:
-    struct Entry {
-        QString name;
-        QString iconName;
-        QString storageId;
-        QString genericName;
-        QString comment;
-        QString keywords;
-        QString entryPath;
-        QString iconPath;
-    };
+    using Entry = AppCatalog::Entry;
 
     void reload();
     void applyFilter();
     QStringList plasmaFavorites() const;
-    static bool entryFromId(const QString &id, Entry &out);
 
     QVector<Entry> m_all;
     QVector<int> m_visible;
@@ -94,4 +87,5 @@ private:
     QString m_filter;
     int m_limit = -1;
     KDirWatch *m_watch = nullptr;
+    QTimer m_favoritesDebounce;
 };

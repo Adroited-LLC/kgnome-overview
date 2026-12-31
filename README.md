@@ -73,13 +73,17 @@ in place of the Application Launcher. All live, no re-login.
 ```sh
 scripts/make-default.sh                 # all steps
 scripts/make-default.sh meta corner     # only some: meta corner builtin gestures panel
-scripts/restore-defaults.sh             # undo (oldest make-default backup = the state before)
-scripts/restore-defaults.sh <timestamp> # restore backup/<timestamp>
+scripts/restore-defaults.sh             # undo (oldest make-default backup = the state before); asks first
+scripts/restore-defaults.sh <timestamp> # restore that backup instead (--yes: don't ask)
 ```
 
 Every run of `make-default.sh` first copies `kwinrc`, `kglobalshortcutsrc`,
 `plasma-org.kde.plasma.desktop-appletsrc`, `plasmashellrc` and
-`kactivitymanagerdrc` to `backup/<timestamp>/` (git-ignored). The steps, all
+`kactivitymanagerdrc` to `~/.local/state/kgnome-overview/backup/<timestamp>/`
+(older versions used `backup/` in the checkout; restore still looks there).
+`restore-defaults.sh` lists the files it will overwrite, asks before doing
+it, and saves the current ones as `pre-restore-<timestamp>` first, so a
+restore can itself be undone. The steps, all
 live in the running session (no logout, no plasmashell or KWin restart):
 
 - `meta`: Meta on its own opens the overview. Plasma 6 handles Meta alone in
@@ -119,12 +123,13 @@ scripts/restore-defaults.sh   # if you made it the default
 | What | Where |
 |------|-------|
 | QML module `org.kgnome.overview` | `~/.local/lib64/qml/org/kgnome/overview/` (or `lib/`) |
+| Uninstall helper `kgnome-overview-uninstall` | `~/.local/lib64/libexec/` (or `libexec/`) |
 | KWin effect package `kgnomeoverview` | `~/.local/share/kwin/effects/kgnomeoverview/` (via `kpackagetool6 --type KWin/Effect`) |
 | Symlink to the package | `~/.local/share/kwin-wayland/effects/kgnomeoverview` |
 | Env script | `~/.config/plasma-workspace/env/kgnome-overview.sh` (adds the module dir to `QML_IMPORT_PATH` at login) |
 | kwinrc | `[Plugins] kgnomeoverviewEnabled=true`, `[Effect-kgnomeoverview] ImplDir=impl-<timestamp>`, `FavoritesClient` |
 | Show Apps plasmoid `org.kgnome.overview.showapps` | `~/.local/share/plasma/plasmoids/`; put on the panel by `make-default` |
-| System Menu plasmoid `org.kgnome.systemsheet` | `~/.local/share/plasma/plasmoids/`; added before the system tray of every panel that has the Show Apps button, if there is no System Menu anywhere yet (appletsrc backed up to `backup/<timestamp>-install/` first) |
+| System Menu plasmoid `org.kgnome.systemsheet` | `~/.local/share/plasma/plasmoids/`; added before the system tray of every panel that has the Show Apps button, if there is no System Menu anywhere yet (appletsrc backed up to `~/.local/state/kgnome-overview/backup/<timestamp>-install/` first) |
 
 ## Using it
 
@@ -197,8 +202,18 @@ qdbus org.kde.kglobalaccel /component/kwin invokeShortcut "Toggle GNOME Overview
   neighbouring desktop (the previous one; the next one for the first desktop);
   nothing is closed. The last desktop, and the empty trailing one, have no ×.
   GNOME has no such button.
+- Fullscreen spaces (off by default, `FullscreenToNewDesktop`): macOS-style
+  behaviour where entering fullscreen or maximizing a window moves it to a new
+  desktop right after the current one. Maximized windows become true
+  fullscreen (exit with `F11`, `Meta+Backspace` or `Alt+F3`). Leaving
+  fullscreen returns the window to its original desktop and removes the
+  temporary desktop; closing the window switches back and removes the empty
+  desktop.
 - App grid: drag empty space, scroll with two fingers, use the wheel, the side
-  arrows, `←`/`→`, `PgUp`/`PgDn`, `Home`/`End` or a page dot to change the page.
+  arrows, `PgUp`/`PgDn`, `Home`/`End` or a page dot to change the page. The
+  arrow keys move a focus ring between the icons (the pages follow), `Enter`
+  opens the focused app or folder, and the `Menu` key or `Shift+F10` opens its
+  app menu (`↑`/`↓`/`Enter` in the menu).
   Dragging an icon moves it: drop it between icons to reorder (the others make
   room after 200 ms), on another app's centre to create a folder (named after
   the menu category both share, else "Unnamed Folder"), on a folder to add it,
@@ -210,6 +225,27 @@ qdbus org.kde.kglobalaccel /component/kwin invokeShortcut "Toggle GNOME Overview
   middle- or Ctrl-click opens a new window). Click a folder to open it. Click
   empty space to go back to the window picker. Clicking a workspace in the
   strip at the top activates it.
+- Uninstalling apps (not in GNOME; like iOS): press and hold an icon, or an
+  empty spot, in the app grid or an open folder for a moment. The icons start
+  to jiggle and every app that can be removed gets a red × on its corner.
+  Click the × (or press `Delete` on the focused icon) and confirm. Dragging
+  still works while the icons jiggle; apps don't launch, folders still open.
+  Click empty space, `Done` or press `Esc` to stop. "Uninstall…" in the app
+  menu does the same. How the app goes away depends on where it came from:
+  | Installed as | What happens |
+  |---|---|
+  | Flatpak (user) | `flatpak uninstall --user`; no password; settings and data are kept |
+  | Flatpak (system), Snap | `flatpak uninstall --system` / `snap remove`; may ask for your password |
+  | Distribution package (RPM, DEB, ...) | removed through PackageKit, asks for your password; refused when other installed software needs it (nothing else is removed) |
+  | Launcher in `~/.local/share/applications` | the `.desktop` file goes to the Trash |
+  | Anything else | the app's page opens in Discover |
+
+  The overview closes when a password prompt is coming; a notification
+  reports the result. Parts of the desktop (System Settings, Discover,
+  Konsole, KWin/Plasma, package managers, Qt/KF libraries, ...) get no ×.
+  The work is done by a small helper (`kgnome-overview-uninstall`) outside
+  KWin, so a slow package manager can't freeze the screen. After updating to
+  a version with this feature, log out and back in once (new C++ module).
 - Dash (GNOME `dash.js`): favourites, then running apps that aren't
   favourites after a separator, then the Show Apps button. Click a running
   app to focus it, an app that isn't running to launch it; Ctrl- or
@@ -219,7 +255,8 @@ qdbus org.kde.kglobalaccel /component/kwin invokeShortcut "Toggle GNOME Overview
   position, like GNOME) or well away from the dash to unpin it. Drag a running
   app or a grid icon into the dash to pin it at that position. Right-click
   (dash, grid, folders, app search results): New Window, Pin to Dash /
-  Unpin, Quit (closes its windows, shown while running).
+  Unpin, Uninstall… (see above), Quit (closes its windows, shown while
+  running).
 - The dash shows KDE's Favorites, shared two-way with Kickoff/Kicker
   (KActivities favourites, the same list and order the launcher shows):
   pinning, unpinning and reordering in the overview change that list live.
@@ -347,6 +384,11 @@ Settings…", or in kwinrc `[Effect-kgnomeoverview]`:
 - `DynamicWorkspaces` (true): GNOME dynamic workspaces, see above. Off: the
   desktop count is left alone and no placeholder appears (thumbnail drops and
   the × still work).
+- `FullscreenToNewDesktop` (false): move fullscreen and maximized windows to a
+  new desktop (macOS-style). Maximized windows are promoted to true fullscreen
+  (exit with `F11`, `Meta+Backspace`, or `Alt+F3`); leaving fullscreen or
+  closing the window returns to the original desktop and removes the temporary
+  desktop.
 - `GestureFingers` (4): fingers for the touchpad swipes, `0` turns them off.
   The swipe-up gesture is registered globally, so apps no longer get it; the
   other directions exist only while the overview is open. (KWin core keeps its

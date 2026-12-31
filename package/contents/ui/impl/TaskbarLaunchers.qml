@@ -26,6 +26,12 @@ QtObject {
         }
     }
 
+    readonly property Component timeoutComponent: Component {
+        Timer {
+            interval: 10000
+        }
+    }
+
     function normalized(desktopId) {
         let id = String(desktopId || "");
         if (id.startsWith("applications:")) {
@@ -89,6 +95,25 @@ print(JSON.stringify(result));
             if (done) done(null);
             return;
         }
+        // finished/failed may never come (e.g. no reply): a timeout cleans
+        // up; `settled` makes sure done() runs and destroy() happens once
+        let settled = false;
+        const settle = function (res) {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            if (done) done(res);
+            call.destroy();   // also destroys the timeout timer (its child)
+        };
+        const timeout = timeoutComponent.createObject(call);
+        if (timeout) {
+            timeout.triggered.connect(function () {
+                console.warn("kgnome-overview: task manager launchers: no reply from plasmashell, giving up");
+                settle(null);
+            });
+            timeout.start();
+        }
         call.finished.connect(function (returnValue) {
             let res = null;
             try {
@@ -96,19 +121,19 @@ print(JSON.stringify(result));
             } catch (e) {
                 console.warn("kgnome-overview: task manager launchers: unexpected reply", returnValue);
             }
-            if (res) {
+            if (res && !settled) {
                 const hits = res.applets.filter(a => a.removed.length > 0);
                 console.info("kgnome-overview: task manager launchers:", res.id,
                              hits.length === 0 ? "not pinned in " + res.applets.length + " task manager(s)"
                                                : (apply ? "removed " : "matches ") + JSON.stringify(hits.map(a => ({applet: a.id, removed: a.removed}))));
             }
-            if (done) done(res);
-            call.destroy();
+            settle(res);
         });
         call.failed.connect(function () {
-            console.warn("kgnome-overview: task manager launchers: evaluateScript failed (plasmashell not running?)");
-            if (done) done(null);
-            call.destroy();
+            if (!settled) {
+                console.warn("kgnome-overview: task manager launchers: evaluateScript failed (plasmashell not running?)");
+            }
+            settle(null);
         });
         call.call();
     }

@@ -25,7 +25,7 @@ QtObject {
         if (!backend) {
             return map;
         }
-        backend.revision;
+        backend.appsRevision;
         const n = backend.count("apps");
         for (let i = 0; i < n; ++i) {
             const app = backend.appAt("apps", i);
@@ -178,7 +178,7 @@ QtObject {
         const fs = cloneFolders();
         removeFromFolders(fs, id);
         removeFromFolders(fs, targetId);
-        const folderName = F.uniqueName(fs, name || "Unnamed Folder");
+        const folderName = F.uniqueName(fs, F.cleanName(name) || "Unnamed Folder");
         fs.push({name: folderName, ids: [targetId, id]});
         const ids = currentIds().filter(k => k !== id);
         const pos = ids.indexOf(targetId);
@@ -210,7 +210,7 @@ QtObject {
         save(currentIds(), fs);
     }
     function renameFolder(oldName, newName) {
-        newName = newName.trim();
+        newName = F.cleanName(newName);   // no "=": it would corrupt AppFolders
         if (newName.length === 0 || newName === oldName) {
             return oldName;
         }

@@ -56,8 +56,13 @@ QtObject {
     property bool selfChanging: false
     property var keepAlive: ({})         // desktop id -> ms timestamp until which it is kept
     property var lastRemoved: ({})       // desktop id -> ms timestamp (dialog/splash grace)
+    property var watched: ({})           // internalId -> window with desktopsChanged connected
     // bumped after every check, so bindings on canClose() re-evaluate
     property int revision: 0
+    // desktop id -> true if no window that counts() is on it (keepAlive and
+    // dialog grace not included, like isEmpty()); computed by check() before
+    // revision is bumped, reassigned only when it changes
+    property var emptyById: ({})
 
     onEnabledChanged: {
         suspended = false;
@@ -67,7 +72,9 @@ QtObject {
 
     function queue() {
         // runs (and bumps revision) even when disabled, for canClose() bindings
-        checkTimer.restart();
+        if (checkTimer) {
+            checkTimer.restart();
+        }
     }
 
     // A window that keeps the desktops it is on alive (GNOME counts every
@@ -159,11 +166,41 @@ QtObject {
     function windowsOn(desktop) {
         return allWindows().filter(w => counts(w) && w.desktops.indexOf(desktop) >= 0);
     }
-    function isEmpty(desktop) {
+    // from the last check (cheap; close buttons ask on every revision);
+    // live = true, or a desktop the last check didn't see, walks the windows
+    function isEmpty(desktop, live) {
+        if (!live && desktop && emptyById[desktop.id] !== undefined) {
+            return emptyById[desktop.id];
+        }
         return windowsOn(desktop).length === 0;
+    }
+    function updateEmptyById() {
+        const ds = KWinComponents.Workspace.desktops;
+        const map = {};
+        for (let i = 0; i < ds.length; ++i) {
+            map[ds[i].id] = true;
+        }
+        for (const w of allWindows()) {
+            if (!counts(w)) {
+                continue;
+            }
+            for (const d of w.desktops) {
+                if (map[d.id] !== undefined) {
+                    map[d.id] = false;
+                }
+            }
+        }
+        let changed = Object.keys(map).length !== Object.keys(emptyById).length;
+        for (const id in map) {
+            changed = changed || emptyById[id] !== map[id];
+        }
+        if (changed) {
+            emptyById = map;
+        }
     }
 
     function check() {
+        updateEmptyById();   // before the revision bump: canClose() reads it
         revision++;
         if (!enabled || suspended) {
             return;
@@ -172,22 +209,13 @@ QtObject {
         const ds = ws.desktops;
         const n = ds.length;
         const now = Date.now();
+        // no window on it (emptyById, just computed), not kept alive and no
+        // dialog/splash grace
         const empty = [];
         for (let i = 0; i < n; ++i) {
             const id = ds[i].id;
-            empty[i] = !((keepAlive[id] || 0) > now || (lastRemoved[id] || 0) > now);
-        }
-        const windows = allWindows();
-        for (const w of windows) {
-            if (!counts(w)) {
-                continue;
-            }
-            for (const d of w.desktops) {
-                const i = ds.indexOf(d);
-                if (i >= 0) {
-                    empty[i] = false;
-                }
-            }
+            empty[i] = emptyById[id] !== false
+                && !((keepAlive[id] || 0) > now || (lastRemoved[id] || 0) > now);
         }
 
         // If we don't have an empty workspace at the end, add one
@@ -282,23 +310,42 @@ QtObject {
         return d;
     }
 
+    // Remove a desktop without tripping the external-change guard (used by
+    // FullscreenSpaces when a fullscreen window leaves or closes). Respects
+    // minWorkspaces while dynamic workspaces is active.
+    function removeDesktop(desktop) {
+        const ds = KWinComponents.Workspace.desktops;
+        if (!desktop || ds.length <= 1 || ds.indexOf(desktop) < 0) {
+            return false;
+        }
+        if (enabled && !suspended && ds.length <= minWorkspaces) {
+            return false;
+        }
+        delete keepAlive[desktop.id];
+        delete lastRemoved[desktop.id];
+        remove(desktop);
+        renumber();
+        queue();
+        return true;
+    }
+
     // Close a desktop from the overview (not in GNOME): its windows move to
     // the neighbouring desktop (the previous one, or the next one for the
     // first desktop); windows are never closed. The last desktop stays.
-    function canClose(desktop) {
+    function canClose(desktop, live) {
         const ds = KWinComponents.Workspace.desktops;
         const i = ds.indexOf(desktop);
         if (i < 0 || ds.length <= 1) {
             return false;
         }
         // the trailing empty workspace would only come back
-        if (enabled && !suspended && i === ds.length - 1 && isEmpty(desktop)) {
+        if (enabled && !suspended && i === ds.length - 1 && isEmpty(desktop, live)) {
             return false;
         }
         return true;
     }
     function closeDesktop(desktop) {
-        if (!canClose(desktop)) {
+        if (!canClose(desktop, true)) {   // live: the last check may be 50 ms old
             return false;
         }
         const ws = KWinComponents.Workspace;
@@ -347,13 +394,33 @@ QtObject {
                     dyn.lastRemoved[d.id] = until;
                 }
             }
+            dyn.unwatch(w);
             dyn.queue();
         }
     }
 
     function watch(w) {
-        if (w && w.desktopsChanged) {
-            w.desktopsChanged.connect(queue);
+        const k = w ? String(w.internalId) : "";
+        if (!w || !k || !w.desktopsChanged || watched[k]) {
+            return;
+        }
+        w.desktopsChanged.connect(dyn.queue);
+        watched[k] = w;
+    }
+
+    function unwatch(w) {
+        const k = w ? String(w.internalId) : "";
+        const win = k ? watched[k] : null;
+        if (!win) {
+            return;
+        }
+        delete watched[k];
+        try {
+            if (win.desktopsChanged) {
+                win.desktopsChanged.disconnect(dyn.queue);
+            }
+        } catch (e) {
+            // window object may already be torn down
         }
     }
 
@@ -392,5 +459,12 @@ QtObject {
         }
         console.info("kgnome-overview: dynamic workspaces", enabled ? "on" : "off");
         queue();
+    }
+
+    Component.onDestruction: {
+        const keys = Object.keys(watched);
+        for (let i = 0; i < keys.length; ++i) {
+            unwatch(watched[keys[i]]);
+        }
     }
 }
