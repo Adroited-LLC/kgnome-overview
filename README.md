@@ -63,6 +63,14 @@ while plasmashell only shows an updated Show Apps or System Menu widget
 after a re-login or `systemctl --user restart plasma-plasmashell`, and
 changes to the C++ module (`src/`) need a re-login.
 
+### Distribution packages
+
+`CMakeLists.txt` also supports full system-wide installs (`KGO_INSTALL_PACKAGES=ON`).
+Packaging files for Fedora (RPM / COPR) and Arch Linux (AUR) live under
+[`packaging/`](packaging/README.md). After a package install, log out and back
+in once, then run `kgnome-overview-make-default` (undo with
+`kgnome-overview-restore-defaults`).
+
 ### Making it the default
 
 `./install.sh --make-default` (or `scripts/make-default.sh`) makes it *the*

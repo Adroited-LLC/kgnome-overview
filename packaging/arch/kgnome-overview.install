@@ -1,0 +1,17 @@
+post_install() {
+    cat <<'EOF'
+==> kgnome-overview installed.
+    1. Log out and back in so KWin picks up the QML module.
+    2. Enable "GNOME-style Overview" in System Settings -> Window Management -> Desktop Effects,
+       or run `kgnome-overview-make-default` to bind Meta, the hot corner, and the panel widgets
+       (undo any time with `kgnome-overview-restore-defaults`).
+EOF
+}
+
+post_upgrade() {
+    cat <<'EOF'
+==> kgnome-overview upgraded.
+    Log out and back in (or restart plasmashell for panel widgets) so KWin reloads
+    the updated C++ QML module and helper binary.
+EOF
+}

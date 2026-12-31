@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- System-wide CMake install rules (`KGO_INSTALL_PACKAGES`, default `ON`),
+  Fedora RPM spec (`packaging/fedora/kgnome-overview.spec`), Arch AUR
+  `PKGBUILD` (`packaging/arch/`), packaging notes (`packaging/README.md`),
+  and GitHub Actions CI (`.github/workflows/ci.yml`).
 - `FullscreenToNewDesktop` setting (default `false`): macOS-style fullscreen
   spaces. Entering fullscreen or maximizing a window moves it to a new virtual
   desktop right after the current one; maximized windows are promoted to true

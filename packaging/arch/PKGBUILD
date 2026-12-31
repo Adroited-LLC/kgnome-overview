@@ -1,0 +1,50 @@
+# Maintainer: Matt Hoffer <matt@adroited.com>
+pkgname=kgnome-overview
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="GNOME Shell-style overview, app grid and system menu for KDE Plasma 6"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Adroited-LLC/kgnome-overview"
+license=('GPL-2.0-or-later')
+depends=(
+    'qt6-base'
+    'qt6-declarative'
+    'qt6-tools'
+    'kservice'
+    'kconfig'
+    'kcoreaddons'
+    'kwin'
+    'plasma-workspace'
+)
+makedepends=(
+    'cmake'
+    'extra-cmake-modules'
+)
+optdepends=(
+    'discover: fallback UI for uninstalling apps'
+    'packagekit: uninstalling distribution packages from the app grid'
+    'flatpak: uninstalling Flatpak apps from the app grid'
+    'plasma-pa: volume sliders in the System Menu'
+    'plasma-nm: Wi-Fi, Wired and VPN toggles in the System Menu'
+    'bluedevil: Bluetooth toggle in the System Menu'
+    'powerdevil: power modes and brightness sliders in the System Menu'
+    'spectacle: screenshot button in the System Menu'
+)
+install="${pkgname}.install"
+# Update sha256sums with `updpkgsums` when tagging a release tarball.
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cmake -B build -S "${pkgname}-${pkgver}" \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DBUILD_TESTING=OFF
+    cmake --build build
+}
+
+package() {
+    DESTDIR="${pkgdir}" cmake --install build
+    install -Dm644 "${pkgname}-${pkgver}/LICENSES/GPL-2.0-or-later.txt" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/GPL-2.0-or-later.txt"
+}

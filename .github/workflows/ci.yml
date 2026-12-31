@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check shell script syntax
+        run: |
+          bash -n install.sh uninstall.sh scripts/*.sh dev/*.sh \
+            packaging/arch/PKGBUILD packaging/arch/kgnome-overview.install
+
+      - name: ShellCheck (errors only)
+        run: |
+          shellcheck --severity=error install.sh uninstall.sh scripts/*.sh dev/*.sh
+
+      - name: Validate XML files
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          files = [
+              "package/contents/config/main.xml",
+              "package/contents/ui/config.ui",
+          ] + sorted(glob.glob("plasmoid/*/contents/config/main.xml"))
+          for path in files:
+              ET.parse(path)
+              print(f"XML OK: {path}")
+          PY
+
+      - name: Validate JSON metadata
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          files = ["package/metadata.json"] + sorted(glob.glob("plasmoid/*/metadata.json"))
+          for path in files:
+              with open(path, encoding="utf-8") as f:
+                  json.load(f)
+              print(f"JSON OK: {path}")
+          PY
+
+  fedora:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mark workspace safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install build dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            cmake gcc-c++ extra-cmake-modules kf6-rpm-macros rpm-build git \
+            qt6-qtbase-devel qt6-qtdeclarative-devel \
+            kf6-kservice-devel kf6-kconfig-devel kf6-kcoreaddons-devel
+
+      - name: Configure, build, and stage install
+        run: |
+          cmake -S . -B /tmp/build \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/build -j"$(nproc)"
+          DESTDIR=/tmp/stage cmake --install /tmp/build
+          test -f /tmp/stage/usr/libexec/kgnome-overview-uninstall || test -f /tmp/stage/usr/lib64/libexec/kgnome-overview-uninstall
+          test -L /tmp/stage/usr/bin/kgnome-overview-make-default
+          test -L /tmp/stage/usr/bin/kgnome-overview-restore-defaults
+          test -d /tmp/stage/usr/share/kwin/effects/kgnomeoverview
+          test -d /tmp/stage/usr/share/plasma/plasmoids/org.kgnome.overview.showapps
+          test -d /tmp/stage/usr/share/plasma/plasmoids/org.kgnome.systemsheet
+          test ! -e /tmp/stage/usr/share/kwin/effects/kgnomeoverview/contents/ui/impl/BackendLocal.qml.in
+
+      - name: Lint QML syntax
+        run: |
+          QMLLINT=$(command -v qmllint || command -v qmllint6 || ls /usr/lib64/qt6/bin/qmllint)
+          fail=0
+          while IFS= read -r -d '' f; do
+            out=$("$QMLLINT" "$f" 2>&1 || true)
+            errs=$(printf '%s\n' "$out" | grep -E '^Error:' || true)
+            if [ -n "$errs" ]; then
+              echo "::error file=$f::$errs"
+              printf '%s\n' "$errs"
+              fail=1
+            fi
+          done < <(find package plasmoid -name '*.qml' -print0)
+          exit "$fail"
+
+      - name: Test-build Fedora RPM
+        run: |
+          ver=$(awk '/^Version:/ {print $2}' packaging/fedora/kgnome-overview.spec)
+          mkdir -p /tmp/rpmbuild/{SOURCES,SPECS,BUILD,RPMS,SRPMS}
+          git archive --format=tar.gz --prefix="kgnome-overview-${ver}/" HEAD \
+            -o "/tmp/rpmbuild/SOURCES/kgnome-overview-${ver}.tar.gz"
+          rpmbuild -bb --define "_topdir /tmp/rpmbuild" packaging/fedora/kgnome-overview.spec
+          rpm -qlp /tmp/rpmbuild/RPMS/*/kgnome-overview-*.rpm
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel cmake extra-cmake-modules \
+            qt6-base qt6-declarative \
+            kservice kconfig kcoreaddons
+
+      - name: Configure, build, and stage install
+        run: |
+          cmake -S . -B /tmp/build \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/build -j"$(nproc)"
+          DESTDIR=/tmp/stage cmake --install /tmp/build
+          test -f /tmp/stage/usr/lib/libexec/kgnome-overview-uninstall || test -f /tmp/stage/usr/libexec/kgnome-overview-uninstall
+          test -L /tmp/stage/usr/bin/kgnome-overview-make-default
+          test -L /tmp/stage/usr/bin/kgnome-overview-restore-defaults
+          test -d /tmp/stage/usr/share/kwin/effects/kgnomeoverview
+          test -d /tmp/stage/usr/share/plasma/plasmoids/org.kgnome.overview.showapps
+          test -d /tmp/stage/usr/share/plasma/plasmoids/org.kgnome.systemsheet
+          test ! -e /tmp/stage/usr/share/kwin/effects/kgnomeoverview/contents/ui/impl/BackendLocal.qml.in
