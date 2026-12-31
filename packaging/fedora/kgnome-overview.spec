@@ -1,5 +1,5 @@
 Name:           kgnome-overview
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        GNOME Shell-style overview, app grid and system menu for KDE Plasma 6
 
@@ -64,5 +64,5 @@ kgnome-overview-restore-defaults).
 %{_datadir}/kgnome-overview/
 
 %changelog
-* Thu Dec 31 2026 Matt Hoffer <matt@adroited.com> - 0.1.0-1
-- Initial RPM packaging spec
+* Thu Dec 31 2026 Matt Hoffer <matt@adroited.com> - 0.2.0-1
+- Release 0.2.0: app uninstall, fullscreen spaces, overview fixes, and packaging

@@ -9,7 +9,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check shell script syntax
         run: |
@@ -48,10 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Mark workspace safe for git
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |
@@ -93,6 +90,7 @@ jobs:
 
       - name: Test-build Fedora RPM
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           ver=$(awk '/^Version:/ {print $2}' packaging/fedora/kgnome-overview.spec)
           mkdir -p /tmp/rpmbuild/{SOURCES,SPECS,BUILD,RPMS,SRPMS}
           git archive --format=tar.gz --prefix="kgnome-overview-${ver}/" HEAD \
@@ -104,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |

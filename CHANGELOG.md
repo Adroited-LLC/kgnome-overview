@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 - System-wide CMake install rules (`KGO_INSTALL_PACKAGES`, default `ON`),
   Fedora RPM spec (`packaging/fedora/kgnome-overview.spec`), Arch AUR
